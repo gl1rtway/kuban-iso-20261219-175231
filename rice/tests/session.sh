@@ -3,7 +3,7 @@ set -eu
 export DISPLAY=:91 XDG_RUNTIME_DIR="$(mktemp -d)" QT_QPA_PLATFORM=xcb XDG_SESSION_TYPE=x11
 export KDE_FULL_SESSION=true KDE_SESSION_VERSION=6 XDG_CURRENT_DESKTOP=KDE
 export QT_QUICK_BACKEND=software LANG=ru_RU.UTF-8 LC_ALL=ru_RU.UTF-8 PYTHONPATH=/src
-trap 'test ! -f /tmp/compositor.log || { tail -50 /tmp/compositor.log; tail -15 /tmp/backup.log || true; tail -90 desktop.log; qdbus6 org.kde.plasmashell /PlasmaShell || true; cp desktop.log /shots/; }' EXIT
+trap 'test ! -f /tmp/compositor.log || { tail -50 /tmp/compositor.log; tail -90 desktop.log; qdbus6 org.kde.plasmashell /PlasmaShell || true; cp desktop.log /shots/; }' EXIT
 Xvfb :91 -screen 0 1600x900x24 -ac -nolisten tcp >/tmp/xlog 2>&1 &
 sleep 1
 export LIBGL_ALWAYS_SOFTWARE=1 QT_FORCE_STDERR_LOGGING=1 QT_LOGGING_TO_CONSOLE=1 QT_NO_XDG_DESKTOP_PORTAL=1
@@ -21,20 +21,17 @@ PY
 python -I /src/ui/apps.py | python -c "import sys,json; a=json.load(sys.stdin);print(len(a),'apps');assert len(a)>1"
 fastfetch -c ~/.local/share/fastfetch/plavni.jsonc >/dev/null
 touch desktop.log
-KWIN_COMPOSE=Q /usr/local/bin/kwin_wayland --no-lockscreen --no-global-shortcuts --width 1600 --height 900 --socket plavni-test >/tmp/compositor.log 2>&1 &
-export WAYLAND_DISPLAY=plavni-test XDG_SESSION_TYPE=wayland QT_QPA_PLATFORM=wayland
-for n in {1..50}; do
-    test -S "$XDG_RUNTIME_DIR/$WAYLAND_DISPLAY" && break
-    sleep 0.2
-done
+export WLR_RENDERER=pixman WLR_BACKENDS=x11
+/usr/local/bin/labwc > /tmp/compositor.log 2>&1 &
+export WAYLAND_DISPLAY=wayland-0 XDG_SESSION_TYPE=wayland QT_QPA_PLATFORM=wayland
 sleep 3
 if ! timeout 5 wayland-info >/tmp/wayinfo; then
-    tail -50 /tmp/compositor.log
-    env -u WAYLAND_DISPLAY XDG_SESSION_TYPE=x11 QT_QPA_PLATFORM=xcb WLR_BACKENDS=x11 WLR_RENDERER=pixman labwc >/tmp/backup.log 2>&1 &
-    export WAYLAND_DISPLAY=wayland-0
+    tail -30 /tmp/compositor.log
+    env -u WAYLAND_DISPLAY WLR_BACKENDS=headless /usr/local/bin/labwc >/tmp/compositor.log 2>&1 &
     sleep 3
     timeout 5 wayland-info >/tmp/wayinfo
 fi
+xdotool search --onlyvisible --name 'wlroots|labwc|WLROOTS' windowsize 1600 900 windowfocus || true
 head -5 /tmp/wayinfo
 xwininfo -root -tree | head -20
 dbus-update-activation-environment WAYLAND_DISPLAY XDG_SESSION_TYPE QT_QPA_PLATFORM
@@ -57,7 +54,7 @@ time.sleep(6)
 print(i.evaluate('panels().forEach(p=>print(p.id, p.location, p.lengthMode, p.widgets().map(a=>a.type)))'))
 PY
 capture() {
-    magick import -window root -quality 92 /shots/"$1".jpg
+    grim -t jpeg -q 94 /shots/"$1".jpg
     magick /shots/"$1".jpg -resize 1200x -quality 82 webp:- | base64 -w 3000 | sed "s/^/SHOT$1 /"
 }
 capture desktop
