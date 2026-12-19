@@ -3,13 +3,12 @@ set -eu
 export DISPLAY=:91 XDG_RUNTIME_DIR="$(mktemp -d)" QT_QPA_PLATFORM=xcb XDG_SESSION_TYPE=x11
 export KDE_FULL_SESSION=true KDE_SESSION_VERSION=6 XDG_CURRENT_DESKTOP=KDE
 export QT_QUICK_BACKEND=software LANG=ru_RU.UTF-8 LC_ALL=ru_RU.UTF-8 PYTHONPATH=/src
-trap 'test ! -f desktop.log || { tail -20 /tmp/activities.log; tail -90 desktop.log; qdbus6 org.kde.plasmashell /PlasmaShell || true; cp desktop.log /shots/; }' EXIT
+trap 'test ! -f /tmp/compositor.log || { tail -35 /tmp/compositor.log; tail -90 desktop.log; qdbus6 org.kde.plasmashell /PlasmaShell || true; cp desktop.log /shots/; }' EXIT
 Xvfb :91 -screen 0 1600x900x24 -ac -nolisten tcp >/tmp/xlog 2>&1 &
 sleep 1
-openbox >/tmp/olog 2>&1 &
+export LIBGL_ALWAYS_SOFTWARE=1
 dbus-update-activation-environment DISPLAY XDG_RUNTIME_DIR XDG_SESSION_TYPE XDG_CURRENT_DESKTOP KDE_FULL_SESSION KDE_SESSION_VERSION LANG LC_ALL QT_QPA_PLATFORM QT_QUICK_BACKEND
-kactivitymanagerd > /tmp/activities.log 2>&1 &
-sleep 2
+python /src/tests/check.py
 pacman -Q plasma-workspace plasma-desktop
 ls /usr/share/icons/
 kbuildsycoca6 --noincremental > /tmp/cache.log 2>&1
@@ -21,6 +20,17 @@ i.settings()
 PY
 python -I /src/ui/apps.py | python -c "import sys,json; a=json.load(sys.stdin);print(len(a),'apps');assert len(a)>1"
 fastfetch -c ~/.local/share/fastfetch/plavni.jsonc >/dev/null
+touch desktop.log
+kwin_wayland --width 1600 --height 900 --socket plavni-test >/tmp/compositor.log 2>&1 &
+export WAYLAND_DISPLAY=plavni-test XDG_SESSION_TYPE=wayland QT_QPA_PLATFORM=wayland
+for n in {1..50}; do
+    test -S "$XDG_RUNTIME_DIR/$WAYLAND_DISPLAY" && break
+    sleep 0.2
+done
+test -S "$XDG_RUNTIME_DIR/$WAYLAND_DISPLAY"
+dbus-update-activation-environment WAYLAND_DISPLAY XDG_SESSION_TYPE QT_QPA_PLATFORM
+sleep 2
+xdotool search --onlyvisible --name . getwindowname %@ || true
 plasmashell >desktop.log 2>&1 &
 python -u - <<'PY'
 import installer as i, time
@@ -42,5 +52,5 @@ xdotool type konsole
 sleep 1
 xdotool key Return
 sleep 4
-xdotool search --onlyvisible --class konsole
+pgrep -x konsole
 if grep -Ei 'os.kuban.plavni.*(TypeError|ReferenceError|is not a type|is not installed|is not defined|is not available)' desktop.log; then exit 1; fi

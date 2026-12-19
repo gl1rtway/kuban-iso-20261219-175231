@@ -28,7 +28,7 @@ DEPS = ('breeze breeze-cursors aurorae tela-circle-icon-theme-orange ttf-fira-sa
         'ttf-montserrat ttf-jetbrains-mono fastfetch plasma5support playerctl python-gobject '
         'kconfig qt6-tools konsole dolphin').split()
 CONFIGS = ('plasma-org.kde.plasma.desktop-appletsrc plasmashellrc plasmarc kdeglobals '
-           'kwinrc kcminputrc kscreenlockerrc konsolerc kglobalshortcutsrc fastfetch/config.jsonc').split()
+           'kwinrc kcminputrc kscreenlockerrc konsolerc ksplashrc kglobalshortcutsrc fastfetch/config.jsonc').split()
 SOURCE = files('ui')
 SKY = 'plasma/wallpapers/os.kuban.plavni.sky/contents/ui/delta.jpg'
 
@@ -39,6 +39,12 @@ def resources(data=DATA):
     out = icons.icon_files(read('sun.svg')) | icons.deco()
     out.update({'color-schemes/Plavni.colors':colors.scheme(), 'konsole/Plavni.profile':colors.PROFILE,
                 'konsole/Plavni.colorscheme':colors.terminal(), 'fastfetch/plavni.jsonc':colors.fetch()})
+    splash = 'plasma/look-and-feel/os.kuban.plavni/'
+    out[splash+'metadata.json'] = json.dumps({'KPlugin':{'Id':'os.kuban.plavni','Name':'Plavni','Version':'1.0'},
+                                                 'KPackageStructure':'Plasma/LookAndFeel',
+                                                 'X-Plasma-API-Minimum-Version':'6.0'})
+    out[splash+'contents/splash/Splash.qml'] = read('Splash.qml')
+    out[splash+'contents/splash/sun.svg'] = read('sun.svg')
     theme = 'plasma/desktoptheme/Plavni/'
     out[theme+'metadata.json'] = json.dumps({'KPlugin':{'Id':'Plavni','Name':'Plavni','Version':'1.0'},
                                             'X-Plasma-API':'5.0'})
@@ -87,9 +93,10 @@ def run(*args, check=True, timeout=40):
 def settings():
     run('plasma-apply-colorscheme','Plavni')
     prefs = {
+        'ksplashrc':{'KSplash':{'Theme':'os.kuban.plavni','Engine':'KSplashQML'}},
         'plasmarc':{'Theme':{'name':'Plavni'}},
         'kdeglobals':{'Icons':{'Theme':'Plavni'},'KDE':{'widgetStyle':'Breeze'},
-            'General':{'ColorScheme':'Plavni','AccentColor':'255,148,109',
+            'General':{'ColorScheme':'Plavni','AccentColor':'255,148,109','accentColorFromWallpaper':'false',
                        'font':'Fira Sans,11,-1,5,400,0,0,0,0,0',
                        'menuFont':'Fira Sans,11,-1,5,400,0,0,0,0,0',
                        'fixed':'JetBrains Mono,10,-1,5,400,0,0,0,0,0',
@@ -164,7 +171,7 @@ def recover(folder):
     for part in manifest:
         if part.startswith('data/'):
             p = (DATA/part[5:]).parent
-            while p != DATA and p.name not in ('icons','plasma','plasmoids','wallpapers','desktoptheme','themes','aurorae'):
+            while p != DATA and p.name not in ('icons','plasma','plasmoids','wallpapers','desktoptheme','look-and-feel','themes','aurorae'):
                 try: p.rmdir()
                 except OSError: break
                 p = p.parent
