@@ -98,7 +98,7 @@ def settings():
         'kwinrc':{'org.kde.kdecoration2':{'library':'org.kde.kwin.aurorae.v2',
                   'theme':'__aurorae__svg__Plavni','ButtonsOnLeft':'XIA','ButtonsOnRight':'',
                   'BorderSizeAuto':'false','BorderSize':'Tiny'}},
-        'kcminputrc':{'Mouse':{'cursorTheme':'Breeze_Snow','cursorSize':'24'}},
+        'kcminputrc':{'Mouse':{'cursorTheme':'Breeze_Light','cursorSize':'24'}},
         'kscreenlockerrc':{'Greeter':{'WallpaperPlugin':'org.kde.image'},
               'Greeter/Wallpaper/org.kde.image/General':{'Image':(DATA/SKY).as_uri()}},
         'konsolerc':{'Desktop Entry':{'DefaultProfile':'Plavni.profile'}}}
@@ -188,7 +188,7 @@ def install(restore,yes):
           'Изменятся оформление и панели основного экрана. Прежние настройки сохранятся в '+str(STATE))
     if not yes and input('Продолжить? [y/N] ').lower() not in ('y','yes','д','да'): return
     if not restore:
-        missing = [p for p in DEPS if subprocess.call(['pacman','-Qq',p],stdout=-3,stderr=-3)]
+        missing = [p for p in DEPS if subprocess.call(['pacman','-Qq',p],stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)]
         if missing:
             print('Для установки недостающих пакетов и обновления Arch потребуется sudo.',flush=True)
             subprocess.run(['sudo','pacman','-Syu','--needed',*missing],check=True)

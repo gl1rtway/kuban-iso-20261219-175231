@@ -3,10 +3,13 @@ set -eu
 export DISPLAY=:91 XDG_RUNTIME_DIR="$(mktemp -d)" QT_QPA_PLATFORM=xcb XDG_SESSION_TYPE=x11
 export KDE_FULL_SESSION=true KDE_SESSION_VERSION=6 XDG_CURRENT_DESKTOP=KDE
 export QT_QUICK_BACKEND=software LANG=ru_RU.UTF-8 LC_ALL=ru_RU.UTF-8 PYTHONPATH=/src
-trap 'test ! -f desktop.log || { tail -90 desktop.log; cp desktop.log /shots/; }' EXIT
+trap 'test ! -f desktop.log || { tail -20 /tmp/activities.log; tail -90 desktop.log; qdbus6 org.kde.plasmashell /PlasmaShell || true; cp desktop.log /shots/; }' EXIT
 Xvfb :91 -screen 0 1600x900x24 -ac -nolisten tcp >/tmp/xlog 2>&1 &
 sleep 1
 openbox >/tmp/olog 2>&1 &
+dbus-update-activation-environment DISPLAY XDG_RUNTIME_DIR XDG_SESSION_TYPE XDG_CURRENT_DESKTOP KDE_FULL_SESSION KDE_SESSION_VERSION LANG LC_ALL QT_QPA_PLATFORM QT_QUICK_BACKEND
+kactivitymanagerd > /tmp/activities.log 2>&1 &
+sleep 2
 pacman -Q plasma-workspace plasma-desktop
 ls /usr/share/icons/
 kbuildsycoca6 --noincremental > /tmp/cache.log 2>&1
