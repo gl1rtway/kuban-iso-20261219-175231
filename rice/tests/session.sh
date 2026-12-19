@@ -3,7 +3,7 @@ set -eu
 export DISPLAY=:91 XDG_RUNTIME_DIR="$(mktemp -d)" QT_QPA_PLATFORM=xcb XDG_SESSION_TYPE=x11
 export KDE_FULL_SESSION=true KDE_SESSION_VERSION=6 XDG_CURRENT_DESKTOP=KDE
 export QT_QUICK_BACKEND=software LANG=ru_RU.UTF-8 LC_ALL=ru_RU.UTF-8 PYTHONPATH=/src
-trap 'test ! -f /tmp/compositor.log || { tail -50 /tmp/compositor.log; tail -90 desktop.log; qdbus6 org.kde.plasmashell /PlasmaShell || true; cp desktop.log /shots/; }' EXIT
+trap 'test ! -f /tmp/compositor.log || { tail -30 /tmp/compositor.log; tail -30 /tmp/kwin.log || true; tail -90 desktop.log; qdbus6 org.kde.plasmashell /PlasmaShell || true; cp desktop.log /shots/; }' EXIT
 Xvfb :91 -screen 0 1600x900x24 -ac -nolisten tcp >/tmp/xlog 2>&1 &
 sleep 1
 export LIBGL_ALWAYS_SOFTWARE=1 QT_FORCE_STDERR_LOGGING=1 QT_LOGGING_TO_CONSOLE=1 QT_NO_XDG_DESKTOP_PORTAL=1
@@ -31,9 +31,24 @@ if ! timeout 5 wayland-info >/tmp/wayinfo; then
     sleep 3
     timeout 5 wayland-info >/tmp/wayinfo
 fi
-xdotool search --onlyvisible --name 'wlroots|labwc|WLROOTS' windowsize 1600 900 windowfocus || true
-head -5 /tmp/wayinfo
+outer=$(xwininfo -root -tree | awk '/1024x768/ {print $1; exit}')
+if [ -n "$outer" ]; then
+    xdotool windowsize "$outer" 1600 900 windowfocus "$outer"
+fi
+sleep 1
 xwininfo -root -tree | head -20
+export WAYLAND_DISPLAY=wayland-0
+/usr/local/bin/kwin_wayland --wayland-display wayland-0 --fullscreen yes --no-lockscreen --width 1600 --height 900 --socket plavni >/tmp/kwin.log 2>&1 &
+export WAYLAND_DISPLAY=plavni
+sleep 4
+if ! timeout 5 wayland-info >/tmp/wayinfo; then
+    tail -40 /tmp/kwin.log
+    /usr/local/bin/kwin_wayland --virtual --no-lockscreen --width 1600 --height 900 --socket plavni-virtual >/tmp/kwin.log 2>&1 &
+    export WAYLAND_DISPLAY=plavni-virtual
+    sleep 4
+    timeout 5 wayland-info >/tmp/wayinfo
+fi
+qdbus6 org.kde.KWin /KWin org.kde.KWin.activeOutputName
 dbus-update-activation-environment WAYLAND_DISPLAY XDG_SESSION_TYPE QT_QPA_PLATFORM
 sleep 2
 xdotool search --onlyvisible --name . getwindowname %@ || true
@@ -54,11 +69,19 @@ time.sleep(6)
 print(i.evaluate('panels().forEach(p=>print(p.id, p.location, p.lengthMode, p.widgets().map(a=>a.type)))'))
 PY
 capture() {
-    grim -t jpeg -q 94 /shots/"$1".jpg
+    if [[ "$WAYLAND_DISPLAY" == plavni ]]; then
+        WAYLAND_DISPLAY=wayland-0 grim -t jpeg -q 94 /shots/"$1".jpg
+    else
+        timeout 12 spectacle -b -n -f -o /shots/"$1".jpg
+    fi
     magick /shots/"$1".jpg -resize 1200x -quality 82 webp:- | base64 -w 3000 | sed "s/^/SHOT$1 /"
 }
 capture desktop
-xdotool mousemove 60 23 click 1
+if [[ "$WAYLAND_DISPLAY" == plavni ]]; then
+    xdotool mousemove 60 23 click 1
+else
+    qdbus6 org.kde.plasmashell /PlasmaShell org.kde.PlasmaShell.activateLauncherMenu
+fi
 sleep 3
 capture launcher
 xdotool type konsole
