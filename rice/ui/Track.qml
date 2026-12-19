@@ -42,7 +42,7 @@ PlasmoidItem {
                 x: 33; width: parent.width-42; anchors.verticalCenter: parent.verticalCenter
                 color: "#ffe9d0"; font.pixelSize: 13; font.family: "Fira Sans"
                 elide: Text.ElideRight; textFormat: Text.PlainText
-                text: root.song || Qt.formatDate(root.now,"ddd, d MMMM")
+                text: root.song || root.now.toLocaleDateString(Qt.locale("ru_RU"), "ddd, d MMMM")
             }
             MouseArea {
                 id: mouse; anchors.fill: parent; enabled: !!root.song; hoverEnabled: true

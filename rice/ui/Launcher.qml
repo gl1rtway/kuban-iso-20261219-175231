@@ -35,7 +35,7 @@ PlasmoidItem {
             root.loaded=true
         }
     }
-    onExpandedChanged: if (expanded) engine.connectSource(catalogCommand)
+    onExpandedChanged: if (root.expanded) engine.connectSource(catalogCommand)
     compactRepresentation: Rectangle {
         id: badge
         Layout.minimumWidth: 108

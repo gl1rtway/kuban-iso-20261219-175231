@@ -4,6 +4,7 @@ import argparse
 import datetime
 import json
 import os
+import pwd
 import re
 import shlex
 import shutil
@@ -36,8 +37,11 @@ def read(name):
     return (SOURCE/name).read_text(encoding='utf-8')
 
 def resources(data=DATA):
+    command = pwd.getpwuid(os.getuid()).pw_shell
+    if not (re.fullmatch(r'/[a-zA-Z0-9_+./-]+',command) and os.access(command,os.X_OK)):
+        command = '/usr/bin/bash'
     out = icons.icon_files(read('sun.svg')) | icons.deco()
-    out.update({'color-schemes/Plavni.colors':colors.scheme(), 'konsole/Plavni.profile':colors.PROFILE,
+    out.update({'color-schemes/Plavni.colors':colors.scheme(), 'konsole/Plavni.profile':colors.PROFILE.replace('@SHELL@',command),
                 'konsole/Plavni.colorscheme':colors.terminal(), 'fastfetch/plavni.jsonc':colors.fetch()})
     splash = 'plasma/look-and-feel/os.kuban.plavni/'
     out[splash+'metadata.json'] = json.dumps({'KPlugin':{'Id':'os.kuban.plavni','Name':'Plavni','Version':'1.0'},
@@ -97,11 +101,11 @@ def settings():
         'plasmarc':{'Theme':{'name':'Plavni'}},
         'kdeglobals':{'Icons':{'Theme':'Plavni'},'KDE':{'widgetStyle':'Breeze'},
             'General':{'ColorScheme':'Plavni','AccentColor':'255,148,109','accentColorFromWallpaper':'false',
-                       'font':'Fira Sans,11,-1,5,400,0,0,0,0,0',
-                       'menuFont':'Fira Sans,11,-1,5,400,0,0,0,0,0',
-                       'fixed':'JetBrains Mono,10,-1,5,400,0,0,0,0,0',
-                       'toolBarFont':'Fira Sans,10,-1,5,500,0,0,0,0,0'},
-            'WM':{'activeFont':'Montserrat,10,-1,5,600,0,0,0,0,0'}},
+                       'font':'Fira Sans,11,-1,5,50,0,0,0,0,0',
+                       'menuFont':'Fira Sans,11,-1,5,50,0,0,0,0,0',
+                       'fixed':'JetBrains Mono,10,-1,5,50,0,0,0,0,0',
+                       'toolBarFont':'Fira Sans,10,-1,5,57,0,0,0,0,0'},
+            'WM':{'activeFont':'Montserrat,10,-1,5,63,0,0,0,0,0'}},
         'kwinrc':{'org.kde.kdecoration2':{'library':'org.kde.kwin.aurorae.v2',
                   'theme':'__aurorae__svg__Plavni','ButtonsOnLeft':'XIA','ButtonsOnRight':'',
                   'BorderSizeAuto':'false','BorderSize':'Tiny'}},

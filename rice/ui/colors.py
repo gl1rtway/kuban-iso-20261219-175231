@@ -42,11 +42,12 @@ def terminal():
 
 PROFILE = """[General]
 Name=Plavni
+Command=@SHELL@
 Parent=FALLBACK/
 
 [Appearance]
 ColorScheme=Plavni
-Font=JetBrains Mono,11,-1,5,400,0,0,0,0,0
+Font=JetBrains Mono,11,-1,5,50,0,0,0,0,0
 """
 
 def fetch():

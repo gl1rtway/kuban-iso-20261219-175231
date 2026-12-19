@@ -3,7 +3,7 @@ set -eu
 export DISPLAY=:91 XDG_RUNTIME_DIR="$(mktemp -d)" QT_QPA_PLATFORM=xcb XDG_SESSION_TYPE=x11
 export KDE_FULL_SESSION=true KDE_SESSION_VERSION=6 XDG_CURRENT_DESKTOP=KDE
 export QT_QUICK_BACKEND=software LANG=ru_RU.UTF-8 LC_ALL=ru_RU.UTF-8 PYTHONPATH=/src
-trap 'test ! -f /tmp/kwin.log || { tail -30 /tmp/kwin.log || true; tail -90 desktop.log; qdbus6 org.kde.plasmashell /PlasmaShell || true; cp desktop.log /shots/; }' EXIT
+trap 'test ! -f /tmp/kwin.log || { tail -30 /tmp/kwin.log || true; tail -90 desktop.log; cp desktop.log /shots/; }' EXIT
 Xvfb :91 -screen 0 1600x900x24 -ac -nolisten tcp >/tmp/xlog 2>&1 &
 sleep 1
 export LIBGL_ALWAYS_SOFTWARE=1 QT_FORCE_STDERR_LOGGING=1 QT_LOGGING_TO_CONSOLE=1 QT_NO_XDG_DESKTOP_PORTAL=1
@@ -30,14 +30,10 @@ qdbus6 org.kde.KWin /KWin org.kde.KWin.activeOutputName
 dbus-update-activation-environment WAYLAND_DISPLAY XDG_SESSION_TYPE QT_QPA_PLATFORM
 sleep 2
 
-export DEBUGINFOD_URLS=""
-plasmashell --no-respawn >desktop.log 2>&1 &
+plasmashell --no-respawn > desktop.log 2>&1 &
 shellpid=$!
 sleep 5
-if ! kill -0 $shellpid; then
-    timeout 20 gdb -nx -batch -ex run -ex bt --args plasmashell --no-respawn >>desktop.log 2>&1 || true
-    exit 1
-fi
+kill -0 "$shellpid"
 python -u - <<'PY'
 import installer as i, time
 i.ready()
@@ -52,8 +48,7 @@ capture() {
 }
 capture desktop
 toggle_menu() {
-    qdbus6 org.kde.plasmashell /PlasmaShell org.kde.PlasmaShell.activateLauncherMenu ||
-        qdbus6 org.kde.kglobalaccel /component/plasmashell org.kde.kglobalaccel.Component.invokeShortcut 'activate application launcher'
+    qdbus6 org.kde.plasmashell /PlasmaShell org.kde.PlasmaShell.activateLauncherMenu
 }
 toggle_menu
 sleep 3
@@ -64,4 +59,14 @@ python -I /src/ui/apps.py org.kde.konsole.desktop
 sleep 4
 capture terminal
 pgrep -x konsole
+# A blank virtual output and a launcher which never opened must fail the job.
+python - <<'PY'
+import subprocess
+def shot(name):
+    return subprocess.check_output(["magick","/shots/"+name+".jpg","-resize","120x68!","-depth","8","rgb:-"])
+a=shot("desktop")
+assert len(set(a))>80
+for name in ("launcher","terminal"):
+    assert sum(abs(c-d)>32 for c,d in zip(a,shot(name)))>350
+PY
 if grep -Ei 'os.kuban.plavni.*(TypeError|ReferenceError|is not a type|is not installed|is not defined|is not available)' desktop.log; then exit 1; fi

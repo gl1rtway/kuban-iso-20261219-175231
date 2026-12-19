@@ -30,7 +30,7 @@ WallpaperItem {
             Rectangle { anchors.verticalCenter: parent.verticalCenter; width: page.unit*38; height: Math.max(2,3*page.unit); radius: 2; color: "#ff805c" }
             Text {
                 anchors.verticalCenter: parent.verticalCenter
-                text: Qt.formatDate(page.now, "dddd").toLocaleUpperCase()
+                text: page.now.toLocaleDateString(Qt.locale("ru_RU"), "dddd").toLocaleUpperCase()
                 font.family: "Montserrat"; font.weight: Font.DemiBold
                 font.pixelSize: Math.max(10,page.unit*16); font.letterSpacing: page.unit*4
                 color: "#ffe4bc"
@@ -47,7 +47,7 @@ WallpaperItem {
         }
         Text {
             x: page.unit * 5
-            text: Qt.formatDate(page.now, "d MMMM yyyy")
+            text: page.now.toLocaleDateString(Qt.locale("ru_RU"), "d MMMM yyyy")
             font.family: "Fira Sans"; font.weight: Font.Normal
             font.pixelSize: Math.max(12, page.unit*23); font.letterSpacing: page.unit*1.0
             color: "#c7e4dc"
