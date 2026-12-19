@@ -21,7 +21,7 @@ PY
 python -I /src/ui/apps.py | python -c "import sys,json; a=json.load(sys.stdin);print(len(a),'apps');assert len(a)>1"
 fastfetch -c ~/.local/share/fastfetch/plavni.jsonc >/dev/null
 touch desktop.log
-kwin_wayland --width 1600 --height 900 --socket plavni-test >/tmp/compositor.log 2>&1 &
+/usr/local/bin/kwin_wayland --width 1600 --height 900 --socket plavni-test >/tmp/compositor.log 2>&1 &
 export WAYLAND_DISPLAY=plavni-test XDG_SESSION_TYPE=wayland QT_QPA_PLATFORM=wayland
 for n in {1..50}; do
     test -S "$XDG_RUNTIME_DIR/$WAYLAND_DISPLAY" && break
@@ -52,5 +52,6 @@ xdotool type konsole
 sleep 1
 xdotool key Return
 sleep 4
+capture terminal
 pgrep -x konsole
 if grep -Ei 'os.kuban.plavni.*(TypeError|ReferenceError|is not a type|is not installed|is not defined|is not available)' desktop.log; then exit 1; fi
