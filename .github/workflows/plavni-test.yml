@@ -1,0 +1,46 @@
+name: Plavni desktop check
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/plavni-test.yml'
+      - 'rice/installer.py'
+      - 'rice/ui/**'
+      - 'rice/tests/**'
+permissions:
+  contents: read
+concurrency:
+  group: plavni-check
+  cancel-in-progress: true
+jobs:
+  desktop:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - name: Test the desktop on an Arch container with a disposable user
+        shell: bash
+        run: |
+          mkdir shots
+          chmod 777 shots
+          docker run --rm -v "$PWD/rice:/src:ro" -v "$PWD/shots:/shots" archlinux:base bash -eu -c '
+            pacman -Syu --noconfirm --needed --noprogressbar python >/tmp/update.log || { tail /tmp/update.log; exit 1; }
+            deps=$(cd /src && python -c "import installer as i;print(*i.DEPS)")
+            pacman -S --noconfirm --needed --noprogressbar $deps dbus kactivitymanagerd plasma-desktop plasma-workspace xorg-server-xvfb openbox imagemagick xdotool kate plasma-systemmonitor gwenview noto-fonts >/tmp/deps.log || { tail -25 /tmp/deps.log; exit 1; }
+            echo "ru_RU.UTF-8 UTF-8" >> /etc/locale.gen
+            locale-gen
+            dbus-uuidgen --ensure
+            useradd -m tester
+            cd /home/tester
+            runuser -u tester -- dbus-run-session -- bash /src/tests/session.sh
+          '
+      - if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: plavni-test
+          path: shots
+          retention-days: 5
+          if-no-files-found: ignore

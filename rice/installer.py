@@ -1,0 +1,246 @@
+#!/usr/bin/env python3
+"""Plavni for Kuban OS, Arch Linux, Plasma 6. Run from a user session."""
+import argparse
+import datetime
+import json
+import os
+import re
+import shlex
+import shutil
+import subprocess
+import sys
+import tempfile
+import time
+from importlib.resources import files
+from pathlib import Path
+
+from ui import colors, icons
+
+def xdg(name, default):
+    return Path(os.environ.get('XDG_'+name+'_HOME') or Path.home()/default).absolute()
+
+DATA = xdg('DATA','.local/share')
+CONF = xdg('CONFIG','.config')
+STATE = xdg('STATE','.local/state')/'kuban-plavni'
+ACTIVE = STATE/'active'
+SERVICE = 'plasma-plasmashell.service'
+DEPS = ('breeze breeze-cursors aurorae tela-circle-icon-theme-orange ttf-fira-sans '
+        'ttf-montserrat ttf-jetbrains-mono fastfetch plasma5support playerctl python-gobject '
+        'kconfig qt6-tools konsole dolphin').split()
+CONFIGS = ('plasma-org.kde.plasma.desktop-appletsrc plasmashellrc plasmarc kdeglobals '
+           'kwinrc kcminputrc kscreenlockerrc konsolerc kglobalshortcutsrc fastfetch/config.jsonc').split()
+SOURCE = files('ui')
+SKY = 'plasma/wallpapers/os.kuban.plavni.sky/contents/ui/delta.jpg'
+
+def read(name):
+    return (SOURCE/name).read_text(encoding='utf-8')
+
+def resources(data=DATA):
+    out = icons.icon_files(read('sun.svg')) | icons.deco()
+    out.update({'color-schemes/Plavni.colors':colors.scheme(), 'konsole/Plavni.profile':colors.PROFILE,
+                'konsole/Plavni.colorscheme':colors.terminal(), 'fastfetch/plavni.jsonc':colors.fetch()})
+    theme = 'plasma/desktoptheme/Plavni/'
+    out[theme+'metadata.json'] = json.dumps({'KPlugin':{'Id':'Plavni','Name':'Plavni','Version':'1.0'},
+                                            'X-Plasma-API':'5.0'})
+    out[theme+'plasmarc'] = '[Settings]\nFallbackTheme=default\n[BlurBehindEffect]\nenabled=true\n'
+    out[theme+'colors'] = colors.scheme()
+    for path in ['widgets/panel-background.svg','dialogs/background.svg']:
+        out[theme+path] = icons.panel()
+    for ident,src in [('sky','Wallpaper'),('launcher','Launcher'),('pulse','Pulse'),('track','Track')]:
+        plugin = 'os.kuban.plavni.'+ident
+        kind = 'Wallpaper' if ident == 'sky' else 'Applet'
+        root = ('plasma/wallpapers/' if ident == 'sky' else 'plasma/plasmoids/')+plugin+'/'
+        meta = {'KPlugin':{'Id':plugin,'Name':'Plavni · '+src,'Version':'1.0','Icon':'plavni-sun',
+                           'Category':'Application Launchers' if ident=='launcher' else 'Utilities'},
+                'KPackageStructure':'Plasma/'+kind, 'X-Plasma-API-Minimum-Version':'6.0'}
+        ui = root+'contents/ui/'
+        code = read(src+'.qml')
+        if ident == 'launcher':
+            meta['X-Plasma-Provides'] = ['org.kde.plasma.launchermenu']
+            out[ui+'apps.py'] = read('apps.py')
+            out[ui+'sun.svg'] = read('sun.svg')
+            cmd = '/usr/bin/python3 -I '+shlex.quote(str(data/ui/'apps.py'))
+            code = code.replace('@APP_CMD@',json.dumps(cmd))
+        out[root+'metadata.json'] = json.dumps(meta,indent=2)+'\n'
+        out[ui+'main.qml'] = code
+    out[SKY] = (SOURCE/'delta.jpg').read_bytes()
+    return out
+
+def atomic(path, content, mode=0o644):
+    path.parent.mkdir(exist_ok=True,parents=True)
+    with tempfile.NamedTemporaryFile(dir=path.parent,delete=False) as f:
+        tmp = Path(f.name)
+        try:
+            f.write(content.encode() if isinstance(content,str) else content)
+            f.flush()
+            tmp.chmod(mode)
+            tmp.replace(path)
+        finally:
+            tmp.unlink(missing_ok=True)
+
+def run(*args, check=True, timeout=40):
+    r = subprocess.run(args, text=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE,timeout=timeout)
+    if check and r.returncode:
+        raise RuntimeError(f'{args[0]} → {r.returncode} {r.stderr.strip()} {r.stdout.strip()}')
+    return r.stdout.strip()
+
+def settings():
+    run('plasma-apply-colorscheme','Plavni')
+    prefs = {
+        'plasmarc':{'Theme':{'name':'Plavni'}},
+        'kdeglobals':{'Icons':{'Theme':'Plavni'},'KDE':{'widgetStyle':'Breeze'},
+            'General':{'ColorScheme':'Plavni','AccentColor':'255,148,109',
+                       'font':'Fira Sans,11,-1,5,400,0,0,0,0,0',
+                       'menuFont':'Fira Sans,11,-1,5,400,0,0,0,0,0',
+                       'fixed':'JetBrains Mono,10,-1,5,400,0,0,0,0,0',
+                       'toolBarFont':'Fira Sans,10,-1,5,500,0,0,0,0,0'},
+            'WM':{'activeFont':'Montserrat,10,-1,5,600,0,0,0,0,0'}},
+        'kwinrc':{'org.kde.kdecoration2':{'library':'org.kde.kwin.aurorae.v2',
+                  'theme':'__aurorae__svg__Plavni','ButtonsOnLeft':'XIA','ButtonsOnRight':'',
+                  'BorderSizeAuto':'false','BorderSize':'Tiny'}},
+        'kcminputrc':{'Mouse':{'cursorTheme':'Breeze_Snow','cursorSize':'24'}},
+        'kscreenlockerrc':{'Greeter':{'WallpaperPlugin':'org.kde.image'},
+              'Greeter/Wallpaper/org.kde.image/General':{'Image':(DATA/SKY).as_uri()}},
+        'konsolerc':{'Desktop Entry':{'DefaultProfile':'Plavni.profile'}}}
+    for file, groups in prefs.items():
+        for group, entries in groups.items():
+            flags = [v for k in group.split('/') for v in ['--group',k]]
+            for key,value in entries.items():
+                run('kwriteconfig6','--file',str(CONF/file),*flags,'--key',key,value)
+    if not (CONF/'fastfetch/config.jsonc').exists():
+        atomic(CONF/'fastfetch/config.jsonc',colors.fetch())
+
+def evaluate(js):
+    return run('qdbus6','org.kde.plasmashell','/PlasmaShell','org.kde.PlasmaShell.evaluateScript',js)
+def ready():
+    for _ in range(50):
+        try:
+            if 'PLAVNI_READY' in evaluate('if (desktopsForActivity(currentActivity()).length) print("PLAVNI_READY")'):
+                return
+        except RuntimeError:
+            pass
+        time.sleep(.5)
+    raise RuntimeError('Plasma не отвечает или нет активного рабочего стола.')
+def layout():
+    dirs = [DATA] + [Path(p) for p in os.environ.get('XDG_DATA_DIRS','/usr/local/share:/usr/share').split(':') if p]
+    pins = []
+    for group in ['org.kde.dolphin','firefox chromium brave-browser org.mozilla.firefox google-chrome',
+                  'org.kde.kate org.kde.kwrite','org.kde.konsole','org.kde.elisa spotify org.kde.gwenview',
+                  'org.kde.discover','org.kde.plasma-systemmonitor','systemsettings org.kde.systemsettings']:
+        for app in group.split():
+            if any((d/'applications'/(app+'.desktop')).is_file() for d in dirs):
+                pins.append('applications:'+app+'.desktop')
+                break
+    output = evaluate(read('layout.js').replace('@PINS@',json.dumps(pins)))
+    m = re.search(r'PLAVNI=(\{.*?\})',output)
+    if not m: raise RuntimeError('Ошибка создания панелей. '+output)
+    return json.loads(m[1])
+
+def snapshot(paths):
+    folder = STATE/datetime.datetime.now().strftime('%Y%m%d-%H%M%S-%f')
+    folder.mkdir(mode=0o700,parents=True)
+    manifest = {}
+    for key,root,names in [('config',CONF,CONFIGS),('data',DATA,paths)]:
+        for name in names:
+            src = root/name
+            if src.is_symlink() or (src.exists() and not src.is_file()):
+                raise RuntimeError('Не перезаписываю ссылку или каталог '+str(src))
+            part = key+'/'+name
+            manifest[part] = src.stat().st_mode & 0o777 if src.exists() else None
+            if src.exists(): atomic(folder/part,src.read_bytes(),0o600)
+    atomic(folder/'manifest.json',json.dumps(manifest),0o600)
+    return folder
+
+def recover(folder):
+    manifest = json.loads((folder/'manifest.json').read_text())
+    for part,mode in manifest.items():
+        key,name = part.split('/',1)
+        if Path(name).is_absolute() or '..' in Path(name).parts: raise ValueError(name)
+        dest = {'config':CONF,'data':DATA}[key]/name
+        if mode is None:
+            dest.unlink(missing_ok=True)
+        else:
+            atomic(dest,(folder/part).read_bytes(),mode)
+    for part in manifest:
+        if part.startswith('data/'):
+            p = (DATA/part[5:]).parent
+            while p != DATA and p.name not in ('icons','plasma','plasmoids','wallpapers','desktoptheme','themes','aurorae'):
+                try: p.rmdir()
+                except OSError: break
+                p = p.parent
+
+def shell(action):
+    run('systemctl','--user',action,SERVICE)
+    if action == 'start': ready()
+
+def refresh():
+    run('qdbus6','org.kde.KWin','/KWin','org.kde.KWin.reconfigure',check=False)
+
+def install(restore,yes):
+    if os.geteuid()==0: raise RuntimeError('Запусти в Plasma от своего пользователя без sudo.')
+    if not shutil.which('pacman') or not os.environ.get('DBUS_SESSION_BUS_ADDRESS'):
+        raise RuntimeError('Нужна графическая сессия KDE Plasma 6 в Arch Linux.')
+    if restore != ACTIVE.exists():
+        raise RuntimeError('Нет активной копии для восстановления.' if restore else 'Сначала верни прежний вид с --restore.')
+    if run('systemctl','--user','is-active',SERVICE,check=False) != 'active':
+        raise RuntimeError('Не найдена запущенная служба '+SERVICE)
+    print('Будут восстановлены целые файлы настроек из копии.' if restore else
+          'Изменятся оформление и панели основного экрана. Прежние настройки сохранятся в '+str(STATE))
+    if not yes and input('Продолжить? [y/N] ').lower() not in ('y','yes','д','да'): return
+    if not restore:
+        missing = [p for p in DEPS if subprocess.call(['pacman','-Qq',p],stdout=-3,stderr=-3)]
+        if missing:
+            print('Для установки недостающих пакетов и обновления Arch потребуется sudo.',flush=True)
+            subprocess.run(['sudo','pacman','-Syu','--needed',*missing],check=True)
+    ready()
+    data = resources()
+    prev = None
+    if restore:
+        prev = STATE/ACTIVE.read_text().strip()
+        if prev.parent!=STATE or not (prev/'manifest.json').is_file(): raise RuntimeError('Копия недоступна.')
+    snap = None
+    try:
+        shell('stop')
+        snap = snapshot(data)
+        print('Резервная копия',snap,flush=True)
+        if restore:
+            recover(prev)
+        else:
+            for rel,content in data.items(): atomic(DATA/rel,content)
+            settings()
+        refresh()
+        shell('start')
+        if restore:
+            ACTIVE.unlink()
+        else:
+            print(layout())
+            atomic(ACTIVE,snap.name,0o600)
+    except BaseException:
+        try:
+            if snap is not None:
+                shell('stop')
+                recover(snap)
+                refresh()
+        finally:
+            shell('start')
+        raise
+    print('Готово. Выйди из сеанса и войди снова для применения всех настроек.')
+
+def main():
+    arg = argparse.ArgumentParser(description='Плавни • Kuban OS / Plasma 6')
+    group = arg.add_mutually_exclusive_group()
+    group.add_argument('--restore',action='store_true',help='Вернуть прежние настройки')
+    group.add_argument('--export',type=Path,help='Распаковать в новый каталог без установки')
+    arg.add_argument('--yes',action='store_true',help='Не спрашивать о смене оформления')
+    opts = arg.parse_args()
+    if opts.export:
+        dest = opts.export.absolute()
+        dest.mkdir(parents=True,exist_ok=False)
+        for rel,content in resources(dest).items(): atomic(dest/rel,content)
+    else:
+        install(opts.restore,opts.yes)
+
+if __name__=='__main__':
+    try: main()
+    except (OSError,RuntimeError,ValueError,subprocess.SubprocessError) as exc:
+        sys.exit('Плавни • '+str(exc))
