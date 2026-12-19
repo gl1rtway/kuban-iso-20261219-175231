@@ -15,7 +15,13 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     steps:
-      - uses: actions/checkout@v4
+      - name: Reserve room for unpacked SquashFS on the disposable hosted runner
+        if: runner.environment == 'github-hosted'
+        run: |
+          set -eu
+          sudo rm -rf -- /usr/local/lib/android /usr/share/dotnet /opt/ghc /usr/local/.ghcup /opt/hostedtoolcache/CodeQL /usr/local/share/boost /usr/share/swift /usr/local/share/chromium
+          df -h .
+      - uses: actions/checkout@v6
         with:
           persist-credentials: false
       - name: Prepare isolated Arch build tools
