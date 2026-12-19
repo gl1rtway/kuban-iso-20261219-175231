@@ -3,7 +3,7 @@ set -eu
 export DISPLAY=:91 XDG_RUNTIME_DIR="$(mktemp -d)" QT_QPA_PLATFORM=xcb XDG_SESSION_TYPE=x11
 export KDE_FULL_SESSION=true KDE_SESSION_VERSION=6 XDG_CURRENT_DESKTOP=KDE
 export QT_QUICK_BACKEND=software LANG=ru_RU.UTF-8 LC_ALL=ru_RU.UTF-8 PYTHONPATH=/src
-trap 'test ! -f /tmp/compositor.log || { tail -30 /tmp/compositor.log; tail -30 /tmp/kwin.log || true; tail -90 desktop.log; qdbus6 org.kde.plasmashell /PlasmaShell || true; cp desktop.log /shots/; }' EXIT
+trap 'test ! -f /tmp/kwin.log || { tail -30 /tmp/kwin.log || true; tail -90 desktop.log; qdbus6 org.kde.plasmashell /PlasmaShell || true; cp desktop.log /shots/; }' EXIT
 Xvfb :91 -screen 0 1600x900x24 -ac -nolisten tcp >/tmp/xlog 2>&1 &
 sleep 1
 export LIBGL_ALWAYS_SOFTWARE=1 QT_FORCE_STDERR_LOGGING=1 QT_LOGGING_TO_CONSOLE=1 QT_NO_XDG_DESKTOP_PORTAL=1
@@ -21,37 +21,15 @@ PY
 python -I /src/ui/apps.py | python -c "import sys,json; a=json.load(sys.stdin);print(len(a),'apps');assert len(a)>1"
 fastfetch -c ~/.local/share/fastfetch/plavni.jsonc >/dev/null
 touch desktop.log
-export WLR_RENDERER=pixman WLR_BACKENDS=x11
-/usr/local/bin/labwc > /tmp/compositor.log 2>&1 &
-export WAYLAND_DISPLAY=wayland-0 XDG_SESSION_TYPE=wayland QT_QPA_PLATFORM=wayland
-sleep 3
-if ! timeout 5 wayland-info >/tmp/wayinfo; then
-    tail -30 /tmp/compositor.log
-    env -u WAYLAND_DISPLAY WLR_BACKENDS=headless /usr/local/bin/labwc >/tmp/compositor.log 2>&1 &
-    sleep 3
-    timeout 5 wayland-info >/tmp/wayinfo
-fi
-outer=$(xwininfo -root -tree | awk '/1024x768/ {print $1; exit}')
-if [ -n "$outer" ]; then
-    xdotool windowsize "$outer" 1600 900 windowfocus "$outer"
-fi
-sleep 1
-xwininfo -root -tree | head -20
-export WAYLAND_DISPLAY=wayland-0
-/usr/local/bin/kwin_wayland --wayland-display wayland-0 --fullscreen yes --no-lockscreen --width 1600 --height 900 --socket plavni >/tmp/kwin.log 2>&1 &
-export WAYLAND_DISPLAY=plavni
+unset DISPLAY
+/usr/local/bin/kwin_wayland --virtual --no-lockscreen --width 1600 --height 900 --socket plavni-virtual >/tmp/kwin.log 2>&1 &
+export WAYLAND_DISPLAY=plavni-virtual XDG_SESSION_TYPE=wayland QT_QPA_PLATFORM=wayland
 sleep 4
-if ! timeout 5 wayland-info >/tmp/wayinfo; then
-    tail -40 /tmp/kwin.log
-    /usr/local/bin/kwin_wayland --virtual --no-lockscreen --width 1600 --height 900 --socket plavni-virtual >/tmp/kwin.log 2>&1 &
-    export WAYLAND_DISPLAY=plavni-virtual
-    sleep 4
-    timeout 5 wayland-info >/tmp/wayinfo
-fi
+timeout 5 wayland-info >/tmp/wayinfo
 qdbus6 org.kde.KWin /KWin org.kde.KWin.activeOutputName
 dbus-update-activation-environment WAYLAND_DISPLAY XDG_SESSION_TYPE QT_QPA_PLATFORM
 sleep 2
-xdotool search --onlyvisible --name . getwindowname %@ || true
+
 export DEBUGINFOD_URLS=""
 plasmashell --no-respawn >desktop.log 2>&1 &
 shellpid=$!
@@ -66,27 +44,23 @@ i.ready()
 time.sleep(4)
 print(i.layout())
 time.sleep(6)
-print(i.evaluate('panels().forEach(p=>print(p.id, p.location, p.lengthMode, p.widgets().map(a=>a.type)))'))
+print(i.evaluate('panels().forEach(p=>print(JSON.stringify([p.id, p.location, p.lengthMode, p.widgets().map(a=>a.type)])))'))
 PY
 capture() {
-    if [[ "$WAYLAND_DISPLAY" == plavni ]]; then
-        WAYLAND_DISPLAY=wayland-0 grim -t jpeg -q 94 /shots/"$1".jpg
-    else
-        timeout 12 spectacle -b -n -f -o /shots/"$1".jpg
-    fi
+    timeout 15 spectacle -b -n -f -o /shots/"$1".jpg
     magick /shots/"$1".jpg -resize 1200x -quality 82 webp:- | base64 -w 3000 | sed "s/^/SHOT$1 /"
 }
 capture desktop
-if [[ "$WAYLAND_DISPLAY" == plavni ]]; then
-    xdotool mousemove 60 23 click 1
-else
-    qdbus6 org.kde.plasmashell /PlasmaShell org.kde.PlasmaShell.activateLauncherMenu
-fi
+toggle_menu() {
+    qdbus6 org.kde.plasmashell /PlasmaShell org.kde.PlasmaShell.activateLauncherMenu ||
+        qdbus6 org.kde.kglobalaccel /component/plasmashell org.kde.kglobalaccel.Component.invokeShortcut 'activate application launcher'
+}
+toggle_menu
 sleep 3
 capture launcher
-xdotool type konsole
+toggle_menu
 sleep 1
-xdotool key Return
+python -I /src/ui/apps.py org.kde.konsole.desktop
 sleep 4
 capture terminal
 pgrep -x konsole

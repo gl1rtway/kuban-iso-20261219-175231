@@ -26,10 +26,13 @@ jobs:
         run: |
           mkdir shots
           chmod 777 shots
-          docker run --rm -v "$PWD/rice:/src:ro" -v "$PWD/shots:/shots" archlinux:base bash -eu -c '
+          # KWin 6.8 uses udmabuf for the software renderer on its virtual output.
+          test -c /dev/udmabuf || sudo modprobe udmabuf
+          ls -lh /dev/udmabuf
+          docker run --rm --device=/dev/udmabuf:/dev/udmabuf:rw -v "$PWD/rice:/src:ro" -v "$PWD/shots:/shots" archlinux:base bash -eu -c '
             pacman -Syu --noconfirm --needed --noprogressbar python >/tmp/update.log || { tail /tmp/update.log; exit 1; }
             deps=$(cd /src && python -c "import installer as i;print(*i.DEPS)")
-            pacman -S --noconfirm --needed --noprogressbar $deps dbus kactivitymanagerd plasma-desktop plasma-workspace xorg-server-xvfb kwin mesa libwebp wayland-utils xorg-xwininfo gdb labwc grim spectacle imagemagick procps-ng xdotool kate plasma-systemmonitor gwenview noto-fonts >/tmp/deps.log || { tail -25 /tmp/deps.log; exit 1; }
+            pacman -S --noconfirm --needed --noprogressbar $deps dbus kactivitymanagerd plasma-desktop plasma-workspace xorg-server-xvfb kwin mesa libwebp wayland-utils xorg-xwininfo gdb plasma-pa spectacle imagemagick procps-ng xdotool kate plasma-systemmonitor gwenview noto-fonts >/tmp/deps.log || { tail -25 /tmp/deps.log; exit 1; }
             sed -i "/^NoExtract/d" /etc/pacman.conf
             pacman -S --noconfirm --noprogressbar glibc >/dev/null
             echo "ru_RU.UTF-8 UTF-8" >> /etc/locale.gen
@@ -38,7 +41,7 @@ jobs:
             mkdir -p /run/dbus
             dbus-daemon --system --fork
             # Use an ordinary unprivileged copy inside this ephemeral container.
-            install -Dm755 /usr/bin/labwc /usr/local/bin/labwc
+            chmod a+rw /dev/udmabuf
             install -Dm755 /usr/bin/kwin_wayland /usr/local/bin/kwin_wayland
             useradd -m tester
             cd /home/tester
