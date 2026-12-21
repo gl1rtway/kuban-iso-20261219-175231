@@ -179,3 +179,32 @@ for name in ("calendar","launcher","terminal"):
     assert sum(abs(c-d)>32 for c,d in zip(a,shot(name)))>350
 PY
 if grep -Ei 'os.kuban.plavni.*(TypeError|ReferenceError|is not a type|is not installed|is not defined|is not available)' desktop.log; then exit 1; fi
+
+# Real plasmashell, no systemd --user. Upgrade the instrumented widgets back
+# to production files, keeping the current desktop alive until next login.
+python /src/installer.py --update-widgets > /tmp/widget-update.log
+cat /tmp/widget-update.log
+grep -F 'Автоперезапуск Plasma недоступен' /tmp/widget-update.log
+kill -0 "$shellpid"
+python - <<'PY'
+import installer as i
+i.ready()
+for path in [i.TRACK_UI,i.LAUNCHER_UI]:
+    assert (i.DATA/path).read_text()==i.resources()[path]
+print("PASS widget update without user systemd")
+PY
+# Simulate a new shell on this disposable output. Only CI stops its own PID.
+kill -TERM "$shellpid"
+wait "$shellpid" || true
+plasmashell --no-respawn >> desktop.log 2>&1 &
+shellpid=$!
+sleep 4
+kill -0 "$shellpid"
+python - <<'PY'
+import installer as i
+i.ready()
+assert i.panel_modes()==dict(upper='none',lower='dodgewindows')
+for widget in ('launcher','track'):
+    assert 'os.kuban.plavni.'+widget in i.evaluate('panels().forEach(p=>p.widgets().forEach(w=>print(w.type)))')
+print("PASS panels after fresh Plasma shell")
+PY

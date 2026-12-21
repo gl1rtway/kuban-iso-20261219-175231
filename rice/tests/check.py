@@ -52,3 +52,34 @@ def check(home):
 
 with TemporaryDirectory(prefix="Плавни тест '") as directory:
     check(Path(directory))
+
+def check_widget_update(home):
+    from subprocess import TimeoutExpired
+    from unittest.mock import call
+    i.DATA=home
+    paths=[home/i.TRACK_UI,home/i.LAUNCHER_UI]
+    probe=call('systemctl','--user','is-active',i.SERVICE,check=False,timeout=5)
+    with patch.object(i.os,'geteuid',return_value=1000),patch.object(i,'ready'),patch.object(i,'ensure_packages'):
+        for status in ['inactive','failed','',FileNotFoundError(),TimeoutExpired('systemctl',5)]:
+            for p in paths: i.atomic(p,b'previous',0o640)
+            with patch.object(i,'run',side_effect=[status,status]) as run:
+                i.update_calendar(True)
+                i.update_calendar(True)
+                assert run.call_args_list==[probe,probe]
+                for p in paths:
+                    assert p.read_text()==i.resources(home)[str(p.relative_to(home))]
+                    assert p.stat().st_mode & 0o777 == 0o640
+        for p in paths: i.atomic(p,b'previous')
+        with patch.object(i,'run',side_effect=['active',RuntimeError('restart'),None]):
+            try: i.update_calendar(True)
+            except RuntimeError as e: assert str(e)=='restart'
+            else: raise AssertionError('Restart failure ignored')
+            assert all(p.read_bytes()==b'previous' for p in paths)
+        with patch.object(i,'run',side_effect=['active',None]) as run:
+            i.update_calendar()
+            assert run.call_args_list==[probe,call('systemctl','--user','restart',i.SERVICE)]
+            assert paths[1].read_bytes()==b'previous'
+    print('Widget update and service fallback checks passed')
+
+with TemporaryDirectory() as directory:
+    check_widget_update(Path(directory))

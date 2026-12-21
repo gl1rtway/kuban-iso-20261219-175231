@@ -374,6 +374,13 @@ def calendar_code():
 
 LAUNCHER_UI = 'plasma/plasmoids/os.kuban.plavni.launcher/contents/ui/main.qml'
 
+def can_restart_shell():
+    # A working Plasma session need not be managed by this user unit.
+    try:
+        return run('systemctl','--user','is-active',SERVICE,check=False,timeout=5)=='active'
+    except (OSError,subprocess.TimeoutExpired):
+        return False
+
 def update_calendar(with_launcher=False):
     if os.geteuid()==0:
         raise RuntimeError('Запускай из Plasma без sudo.')
@@ -384,10 +391,9 @@ def update_calendar(with_launcher=False):
         if path.is_symlink() or not path.is_file():
             raise RuntimeError('Не найден виджет Плавней или это ссылка: '+str(path))
     ready()
-    if run('systemctl','--user','is-active',SERVICE,check=False) != 'active':
-        raise RuntimeError('Не запущена служба '+SERVICE)
     ensure_packages(CONTROL_DEPS)
     previous={}
+    restarting=False
     try:
         for path,code in updates.items():
             old=path.read_bytes()
@@ -396,15 +402,21 @@ def update_calendar(with_launcher=False):
             mode=path.stat().st_mode & 0o777
             atomic(path,code,mode)
             previous[path]=(old,mode)
+        if not can_restart_shell():
+            print('Файлы виджетов обновлены.' if previous else 'Файлы виджетов уже актуальны.')
+            print('Автоперезапуск Plasma недоступен. Если ты ещё не перезаходил после обновления, '
+                  'сохрани работу, выйди из сеанса и войди снова.')
+            return
         if not previous:
             print('Виджеты уже обновлены.')
             return
+        restarting=True
         run('systemctl','--user','restart',SERVICE)
         ready()
     except BaseException:
         for path,entry in previous.items():
             atomic(path,*entry)
-        if previous:
+        if restarting:
             run('systemctl','--user','restart',SERVICE,check=False)
         raise
     print('Пункт управления и меню обновлены.' if with_launcher else 'Пункт управления обновлён.')
