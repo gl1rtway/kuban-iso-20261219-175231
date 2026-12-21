@@ -36,11 +36,21 @@ SKY = 'plasma/wallpapers/os.kuban.plavni.sky/contents/ui/delta.jpg'
 def read(name):
     return (SOURCE/name).read_text(encoding='utf-8')
 
+PLUGIN = 'os.kuban.plavni.fullscreen'
+def plugin_files():
+    base = 'kwin/scripts/'+PLUGIN+'/'
+    meta = {'KPlugin':{'Id':PLUGIN,'Name':'Плавни • Верхняя панель','Version':'1.0',
+                       'Description':'Оставляет место сверху для панели Plasma в полноэкранных приложениях'},
+            'KPackageStructure':'KWin/Script','X-Plasma-API':'javascript',
+            'X-Plasma-MainScript':'code/main.js'}
+    return {base+'metadata.json':json.dumps(meta,ensure_ascii=False,indent=2),
+            base+'contents/code/main.js':read('fullscreen.js')}
+
 def resources(data=DATA):
     command = pwd.getpwuid(os.getuid()).pw_shell
     if not (re.fullmatch(r'/[a-zA-Z0-9_+./-]+',command) and os.access(command,os.X_OK)):
         command = '/usr/bin/bash'
-    out = icons.icon_files(read('sun.svg')) | icons.deco()
+    out = icons.icon_files(read('sun.svg')) | icons.deco() | plugin_files()
     out.update({'color-schemes/Plavni.colors':colors.scheme(), 'konsole/Plavni.profile':colors.PROFILE.replace('@SHELL@',command),
                 'konsole/Plavni.colorscheme':colors.terminal(), 'fastfetch/plavni.jsonc':colors.fetch()})
     splash = 'plasma/look-and-feel/os.kuban.plavni/'
@@ -106,7 +116,7 @@ def settings():
                        'fixed':'JetBrains Mono,10,-1,5,50,0,0,0,0,0',
                        'toolBarFont':'Fira Sans,10,-1,5,57,0,0,0,0,0'},
             'WM':{'activeFont':'Montserrat,10,-1,5,63,0,0,0,0,0'}},
-        'kwinrc':{'org.kde.kdecoration2':{'library':'org.kde.kwin.aurorae.v2',
+        'kwinrc':{'Plugins':{PLUGIN+'Enabled':'true'},'org.kde.kdecoration2':{'library':'org.kde.kwin.aurorae.v2',
                   'theme':'__aurorae__svg__Plavni','ButtonsOnLeft':'XIA','ButtonsOnRight':'',
                   'BorderSizeAuto':'false','BorderSize':'Tiny'}},
         'kcminputrc':{'Mouse':{'cursorTheme':'Breeze_Light','cursorSize':'24'}},
@@ -237,14 +247,64 @@ def install(restore,yes):
         raise
     print('Готово. Выйди из сеанса и войди снова для применения всех настроек.')
 
+def panel_modes(upper=None,lower=None):
+    change = ''
+    if upper is not None:
+        if upper not in ('none','autohide','dodgewindows') or lower not in ('none','autohide','dodgewindows'):
+            raise ValueError('Неизвестный режим панели')
+        change = f'top.hiding = "{upper}"; dock.hiding = "{lower}";'
+    reply = evaluate(read('dock.js').replace('@UPDATE@',change))
+    if 'PLAVNI=' not in reply: raise RuntimeError('Панели не найдены. '+reply)
+    return json.loads(reply.split('PLAVNI=')[-1])
+
+def update_dock():
+    if os.geteuid()==0 or not ACTIVE.is_file():
+        raise RuntimeError('Запусти от пользователя, у которого уже установлены Плавни.')
+    ready()
+    old = panel_modes()
+    files = plugin_files()
+    name = ACTIVE.read_text().strip()
+    if not re.fullmatch(r'[0-9-]+',name): raise ValueError('Некорректная метка копии')
+    # Extend the original restore list only with formerly absent Plavni files.
+    manifest = STATE/name/'manifest.json'
+    original = manifest.read_bytes()
+    saved = json.loads(original)
+    for path in files:
+        dest = DATA/path
+        if dest.is_symlink() or ('data/'+path not in saved and dest.exists()):
+            raise RuntimeError('Файл уже существует вне установки Плавней '+str(dest))
+        saved.setdefault('data/'+path,None)
+    paths = [CONF/'kwinrc',manifest]+[DATA/x for x in files]
+    previous = {p:(p.read_bytes(),p.stat().st_mode & 0o777) if p.exists() else None for p in paths}
+    try:
+        atomic(manifest,json.dumps(saved),0o600)
+        for path,content in files.items(): atomic(DATA/path,content)
+        run('kwriteconfig6','--file',str(CONF/'kwinrc'),'--group','Plugins','--key',PLUGIN+'Enabled','true')
+        run('qdbus6','org.kde.KWin','/KWin','org.kde.KWin.reconfigure')
+        panel_modes('none','dodgewindows')
+        current = panel_modes()
+        if current != dict(old,upper='none',lower='dodgewindows'):
+            raise RuntimeError('Plasma не подтвердила изменение видимости панелей.')
+    except BaseException:
+        for p,entry in previous.items():
+            if entry is None: p.unlink(missing_ok=True)
+            else: atomic(p,*entry)
+        refresh()
+        panel_modes(old['upper'],old['lower'])
+        raise
+    print('Док обновлён. Раскладка и закреплённые приложения сохранены.')
+
 def main():
     arg = argparse.ArgumentParser(description='Плавни • Kuban OS / Plasma 6')
     group = arg.add_mutually_exclusive_group()
     group.add_argument('--restore',action='store_true',help='Вернуть прежние настройки')
+    group.add_argument('--update-dock',action='store_true',help='Обновить панели Плавней и поведение окон без переустановки')
     group.add_argument('--export',type=Path,help='Распаковать в новый каталог без установки')
     arg.add_argument('--yes',action='store_true',help='Не спрашивать о смене оформления')
     opts = arg.parse_args()
-    if opts.export:
+    if opts.update_dock:
+        update_dock()
+    elif opts.export:
         dest = opts.export.absolute()
         dest.mkdir(parents=True,exist_ok=False)
         for rel,content in resources(dest).items(): atomic(dest/rel,content)

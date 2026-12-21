@@ -3,7 +3,7 @@ set -eu
 export DISPLAY=:91 XDG_RUNTIME_DIR="$(mktemp -d)" QT_QPA_PLATFORM=xcb XDG_SESSION_TYPE=x11
 export KDE_FULL_SESSION=true KDE_SESSION_VERSION=6 XDG_CURRENT_DESKTOP=KDE
 export QT_QUICK_BACKEND=software LANG=ru_RU.UTF-8 LC_ALL=ru_RU.UTF-8 PYTHONPATH=/src
-trap 'test ! -f /tmp/kwin.log || { tail -30 /tmp/kwin.log || true; tail -90 desktop.log; cp desktop.log /shots/; }' EXIT
+trap 'test ! -f /tmp/kwin.log || { tail -70 /tmp/kwin.log || true; tail -90 desktop.log; cp desktop.log /shots/; }' EXIT
 Xvfb :91 -screen 0 1600x900x24 -ac -nolisten tcp >/tmp/xlog 2>&1 &
 sleep 1
 export LIBGL_ALWAYS_SOFTWARE=1 QT_FORCE_STDERR_LOGGING=1 QT_LOGGING_TO_CONSOLE=1 QT_NO_XDG_DESKTOP_PORTAL=1
@@ -15,6 +15,8 @@ kbuildsycoca6 --noincremental > /tmp/cache.log 2>&1
 python - <<'PY'
 import installer as i
 data=i.resources()
+snap=i.snapshot(data)
+i.atomic(i.ACTIVE,snap.name,0o600)
 for rel,d in data.items(): i.atomic(i.DATA/rel,d)
 i.settings()
 PY
@@ -40,6 +42,15 @@ i.ready()
 time.sleep(4)
 print(i.layout())
 time.sleep(6)
+def check_modes():
+    current=i.panel_modes()
+    print(current)
+    assert current["upper"]=="none" and current["lower"]=="dodgewindows"
+check_modes()
+i.panel_modes("autohide","none")
+i.update_dock()
+check_modes()
+time.sleep(2)
 print(i.evaluate('panels().forEach(p=>print(JSON.stringify([p.id, p.location, p.lengthMode, p.widgets().map(a=>a.type)])))'))
 PY
 capture() {
@@ -59,6 +70,7 @@ python -I /src/ui/apps.py org.kde.konsole.desktop
 sleep 4
 capture terminal
 pgrep -x konsole
+source /src/tests/dock.sh
 # A blank virtual output and a launcher which never opened must fail the job.
 python - <<'PY'
 import subprocess

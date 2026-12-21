@@ -19,6 +19,7 @@
         return a
     }
     const upper = bar("top", 40, "fill")
+    upper.hiding = "none"
     const menu = add(upper, "os.kuban.plavni.launcher")
     add(upper, "org.kde.plasma.pager")
     add(upper, "org.kde.plasma.panelspacer")
@@ -30,6 +31,7 @@
     clock.writeConfig("showDate", false)
     clock.writeConfig("use24hFormat", 2)
     const dock = bar("bottom", 66, "fit")
+    dock.hiding = "dodgewindows"
     const icons = add(dock, "org.kde.plasma.icontasks")
     icons.writeConfig("launchers", @PINS@)
     icons.writeConfig("showOnlyCurrentDesktop", true)
