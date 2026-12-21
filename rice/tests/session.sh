@@ -9,7 +9,10 @@ sleep 1
 export LIBGL_ALWAYS_SOFTWARE=1 QT_FORCE_STDERR_LOGGING=1 QT_LOGGING_TO_CONSOLE=1 QT_NO_XDG_DESKTOP_PORTAL=1
 dbus-update-activation-environment DISPLAY XDG_RUNTIME_DIR XDG_SESSION_TYPE XDG_CURRENT_DESKTOP KDE_FULL_SESSION KDE_SESSION_VERSION LANG LC_ALL QT_QPA_PLATFORM QT_QUICK_BACKEND
 python /src/tests/check.py
-pacman -Q plasma-workspace plasma-desktop
+pacman -Q plasma-workspace plasma-desktop opencode plasma-pa powerdevil
+opencode --help > /tmp/agent-usage 2>&1
+grep -Ei 'prompt|message|opencode mini|opencode run' /tmp/agent-usage | head -12 || true
+opencode mini --help 2>&1 | grep -Ei 'prompt|message' | head -8 || true
 ls /usr/share/icons/
 kbuildsycoca6 --noincremental > /tmp/cache.log 2>&1
 python - <<'PY'

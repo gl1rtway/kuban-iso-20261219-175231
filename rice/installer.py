@@ -25,9 +25,10 @@ CONF = xdg('CONFIG','.config')
 STATE = xdg('STATE','.local/state')/'kuban-plavni'
 ACTIVE = STATE/'active'
 SERVICE = 'plasma-plasmashell.service'
-DEPS = ('breeze breeze-cursors aurorae tela-circle-icon-theme-orange ttf-fira-sans '
+CONTROL_DEPS = ['opencode','ghostty','plasma-pa','powerdevil']
+DEPS = CONTROL_DEPS + ('breeze breeze-cursors aurorae tela-circle-icon-theme-orange ttf-fira-sans '
         'ttf-montserrat ttf-jetbrains-mono fastfetch plasma5support playerctl python-gobject '
-        'kconfig qt6-tools ghostty konsole dolphin').split()
+        'kconfig qt6-tools konsole dolphin').split()
 CONFIGS = ('plasma-org.kde.plasma.desktop-appletsrc plasmashellrc plasmarc kdeglobals '
            'kwinrc kcminputrc kscreenlockerrc konsolerc ksplashrc kglobalshortcutsrc fastfetch/config.jsonc').split()
 SOURCE = files('ui')
@@ -82,7 +83,7 @@ def resources(data=DATA):
             cmd = '/usr/bin/python3 -I '+shlex.quote(str(data/ui/'apps.py'))
             code = code.replace('@APP_CMD@',json.dumps(cmd))
         if ident == 'track':
-            code = calendar_code(data)
+            code = calendar_code()
         out[root+'metadata.json'] = json.dumps(meta,indent=2)+'\n'
         out[ui+'main.qml'] = code
     out[SKY] = (SOURCE/'delta.jpg').read_bytes()
@@ -369,25 +370,25 @@ def update_dock():
     print('Док обновлён. Раскладка и закреплённые приложения сохранены.')
 
 TRACK_UI = 'plasma/plasmoids/os.kuban.plavni.track/contents/ui/main.qml'
-APPS_HELPER = 'plasma/plasmoids/os.kuban.plavni.launcher/contents/ui/apps.py'
 
-def calendar_code(data):
-    cmd = '/usr/bin/python3 -I '+shlex.quote(str(data/APPS_HELPER))
-    return read('Track.qml').replace('@APP_CMD@',json.dumps(cmd))
+def calendar_code():
+    cmd = '/usr/bin/ghostty -e /usr/bin/python3 -I -c '+shlex.quote(read('agent.py'))
+    return read('Track.qml').replace('@AGENT_CMD@',json.dumps(cmd))
 
 def update_calendar():
     if os.geteuid()==0:
         raise RuntimeError('Запускай из Plasma без sudo.')
     path = DATA/TRACK_UI
-    if path.is_symlink() or not path.is_file() or not (DATA/APPS_HELPER).is_file():
-        raise RuntimeError('Не найдены центральный виджет или меню установленных Плавней.')
+    if path.is_symlink() or not path.is_file():
+        raise RuntimeError('Не найден центральный виджет установленных Плавней.')
     ready()
     if run('systemctl','--user','is-active',SERVICE,check=False) != 'active':
         raise RuntimeError('Не запущена служба '+SERVICE)
     old=path.read_bytes()
-    code=calendar_code(DATA).encode()
+    ensure_packages(CONTROL_DEPS)
+    code=calendar_code().encode()
     if old==code:
-        print('Календарь уже установлен.')
+        print('Пункт управления уже установлен.')
         return
     mode=path.stat().st_mode & 0o777
     try:
@@ -398,7 +399,7 @@ def update_calendar():
         atomic(path,old,mode)
         run('systemctl','--user','restart',SERVICE,check=False)
         raise
-    print('Календарь установлен. Нажми на дату по центру верхней панели.')
+    print('Пункт управления установлен. Нажми на центральную плашку верхней панели.')
 
 def main():
     arg = argparse.ArgumentParser(description='Плавни • Kuban OS / Plasma 6')

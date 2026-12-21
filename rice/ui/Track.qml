@@ -1,19 +1,74 @@
 import QtQuick
 import QtQuick.Layouts
+import QtQuick.Controls as Controls
+import QtQuick.Dialogs as Dialogs
 import org.kde.plasma.plasmoid
 import org.kde.plasma.plasma5support as Support
 import org.kde.kirigami as Kirigami
+import org.kde.plasma.private.mpris as Mpris
+import org.kde.plasma.private.volume as Audio
+import org.kde.plasma.private.brightnesscontrolplugin as Light
 
 PlasmoidItem {
     id: root
-    property string song: ""
     property date now: new Date()
-    readonly property string catalogCommand: @APP_CMD@
-    property var apps: []
     readonly property var ru: Qt.locale("ru_RU")
     property int offset: 0
     preferredRepresentation: compactRepresentation
 
+    Mpris.Mpris2Model { id: media }
+    readonly property var player: media.currentPlayer
+    readonly property bool playing: player?.playbackStatus === Mpris.PlaybackStatus.Playing
+    readonly property string title: player?.track || ""
+    readonly property string artist: player?.artist || ""
+    readonly property string song: title ? (artist ? artist+" · " : "") + title : ""
+    readonly property var sink: Audio.PreferredDevice.sink
+    readonly property bool hasAudio: !!sink && sink.name !== "auto_null"
+    Light.ScreenBrightnessControl { id: light }
+    Instantiator {
+        id: screens
+        model: light.displays
+        delegate: QtObject {
+            required property string displayName
+            required property int brightness
+            required property int maxBrightness
+        }
+    }
+    readonly property var display: screens.count > 0 ? screens.objectAt(0) : null
+    readonly property bool hasLight: !!display && display.maxBrightness>0
+
+    function playPause() {
+        if (playing && player?.canPause) player.Pause()
+        else if (!playing && player?.canPlay) player.Play()
+    }
+    function changeTrack(direction) {
+        if (direction<0 && player?.canGoPrevious) player.Previous()
+        if (direction>0 && player?.canGoNext) player.Next()
+    }
+    function setLevel(isLight,value) {
+        const amount = Math.min(1,Math.max(0,value))
+        if (isLight && hasLight) {
+            light.setBrightness(display.displayName, Math.max(1,Math.round(display.maxBrightness*amount)))
+        } else if (!isLight && hasAudio) {
+            sink.volume = Math.round(Audio.PulseAudio.NormalVolume*amount)
+            if (amount>0 && sink.muted) sink.muted=false
+        }
+    }
+    readonly property string agentCommand: @AGENT_CMD@
+    function openAgent(prompt) {
+        // Only hex digits enter the executable data source. No prompt interpolation.
+        const encoded = encodeURIComponent(prompt.trim()).replace(/%([0-9a-fA-F]{2})|./g,
+            function(c,hex) { return hex || c.charCodeAt(0).toString(16).padStart(2,"0") })
+        if (!/^[0-9a-fA-F]*$/.test(encoded)) return
+        control.connectSource(agentCommand+(encoded ? " "+encoded : ""))
+        root.expanded=false
+    }
+    Support.DataSource {
+        id: control
+        engine: "executable"
+        connectedSources: []
+        onNewData: function(name,data) { disconnectSource(name) }
+    }
     Timer {
         running: true; repeat: true; interval: root.expanded ? 1000 : 30000
         onTriggered: root.now = new Date()
@@ -21,34 +76,98 @@ PlasmoidItem {
     onExpandedChanged: if (root.expanded) {
         root.now = new Date()
         root.offset = 0
-        catalog.connectSource(root.catalogCommand)
     }
-    Support.DataSource {
-        id: catalog
-        engine: "executable"
-        connectedSources: []
-        onNewData: function(name,data) {
-            disconnectSource(name)
-            if (name !== root.catalogCommand) return
-            try { root.apps = JSON.parse(data.stdout) } catch (e) { root.apps = [] }
+    Dialogs.FileDialog {
+        id: pick
+        title: "Добавить мультимедиа"
+        nameFilters: ["Мультимедиа (*.mp3 *.flac *.ogg *.oga *.opus *.m4a *.wav *.aac *.mp4 *.mkv *.webm *.mov)"]
+        onAccepted: {
+            const path = selectedFile.toString()
+            if (/^file:\/\/\//i.test(path) && /\.(mp3|flac|ogg|oga|opus|m4a|wav|aac|mp4|mkv|webm|mov)$/i.test(path))
+                Qt.openUrlExternally(selectedFile)
         }
     }
-    function launch(uid) {
-        if (!/^[a-zA-Z0-9_.+-]+\.desktop$/.test(uid)) return
-        catalog.connectSource(root.catalogCommand + " " + uid)
-        root.expanded = false
+
+    component ActionButton: Rectangle {
+        id: button
+        property string icon
+        property string label
+        property bool primary: false
+        signal clicked()
+        width: 36; height: width; radius: width/2
+        color: primary ? (hover.containsMouse ? "#ffb490" : "#ff946d") : (hover.containsMouse ? "#365358" : "transparent")
+        opacity: enabled ? 1 : 0.4
+        Accessible.role: Accessible.Button
+        Accessible.name: label
+        Accessible.onPressAction: clicked()
+        Kirigami.Icon {
+            anchors.centerIn: parent; width: 19; height: 19
+            source: button.icon; isMask: true
+            color: button.primary ? "#0b191e" : "#fff1db"
+        }
+        MouseArea {
+            id: hover; anchors.fill: parent; hoverEnabled: true
+            cursorShape: Qt.PointingHandCursor; onClicked: button.clicked()
+        }
     }
-    Support.DataSource {
-        engine: "executable"
-        connectedSources: ["playerctl metadata --format '{{artist}} · {{title}}'"]
-        interval: 5000
-        onNewData: function(name,data) { root.song=(data.stdout || "").trim().replace(/^·\s*|\s*·$/g,"") }
-    }
-    Support.DataSource {
-        id: control
-        engine: "executable"
-        connectedSources: []
-        onNewData: function(name,data) {disconnectSource(name)}
+    component Level: Item {
+        id: level
+        property bool lightMode: false
+        readonly property bool available: lightMode ? root.hasLight : root.hasAudio
+        readonly property real value: !available ? 0 : lightMode ?
+            root.display.brightness/root.display.maxBrightness :
+            root.sink.muted ? 0 : Math.min(1,root.sink.volume/Audio.PulseAudio.NormalVolume)
+        readonly property color tint: lightMode ? "#ffbc83" : "#85d9c2"
+        readonly property string title: lightMode ? "Яркость" : "Громкость"
+        readonly property int percent: Math.round(100*(drag.pressed ? drag.pending : value))
+        Accessible.role: Accessible.Slider
+        Accessible.name: title
+        Accessible.onIncreaseAction: root.setLevel(lightMode,value+0.05)
+        Accessible.onDecreaseAction: root.setLevel(lightMode,value-0.05)
+        Rectangle {
+            id: rail
+            width: parent.width; height: parent.height; radius: 22
+            color: "#1d383c"
+            Rectangle {
+                anchors.bottom: parent.bottom
+                width: parent.width; height: Math.max(0,level.percent*parent.height/100)
+                radius: Math.min(rail.radius,height/2)
+                color: level.tint
+                Rectangle {
+                    visible: parent.height>rail.radius
+                    width: parent.width; height: Math.min(rail.radius,parent.height-rail.radius)
+                    color: parent.color
+                }
+            }
+            Text {
+                y: 10; anchors.horizontalCenter: parent.horizontalCenter
+                text: level.available ? level.percent+"%" : "—"
+                color: level.percent>80 ? "#0b191e" : "#fff1db"
+                font.family: "Fira Sans"; font.pixelSize: 13; font.weight: Font.DemiBold
+            }
+            Kirigami.Icon {
+                width: 24; height: 24; anchors.horizontalCenter: parent.horizontalCenter
+                anchors.bottom: parent.bottom; anchors.bottomMargin: 12
+                source: level.lightMode ? "brightness-high-symbolic" : level.percent===0 ? "audio-volume-muted-symbolic" : "audio-volume-high-symbolic"
+                isMask: true; color: level.percent>25 ? "#0b191e" : level.tint
+            }
+            MouseArea {
+                id: drag
+                anchors.fill: parent; hoverEnabled: true; preventStealing: true
+                property real pending: 0
+                cursorShape: level.available ? Qt.PointingHandCursor : Qt.ForbiddenCursor
+                function moveTo(y) {
+                    pending=Math.max(0,Math.min(1,1-y/height))
+                    if (level.available) root.setLevel(level.lightMode,pending)
+                }
+                onPressed: function(e) { if (level.available) moveTo(e.y); else e.accepted=false }
+                onPositionChanged: function(e) { if (pressed) moveTo(e.y) }
+                onWheel: function(e) { if (level.available) root.setLevel(level.lightMode,level.value+0.05*Math.sign(e.angleDelta.y)) }
+            }
+            Controls.ToolTip.visible: drag.containsMouse && !drag.pressed
+            Controls.ToolTip.delay: 500
+            Controls.ToolTip.text: level.title+(level.available ? "" : " — недоступно")
+        }
     }
     compactRepresentation: Item {
         Layout.minimumWidth: 112
@@ -81,7 +200,8 @@ PlasmoidItem {
                     if (ev.button === Qt.LeftButton && (!root.song || ev.x >= 32)) {
                         root.expanded = !root.expanded
                     } else if (root.song) {
-                        control.connectSource(ev.button===Qt.LeftButton ? "playerctl play-pause" : ev.button===Qt.RightButton ? "playerctl next" : "playerctl previous")
+                        if (ev.button===Qt.LeftButton) root.playPause()
+                        else root.changeTrack(ev.button===Qt.RightButton ? 1 : -1)
                     }
                 }
             }
@@ -89,40 +209,120 @@ PlasmoidItem {
     }
     fullRepresentation: Rectangle {
         id: popup
-        Layout.preferredWidth: 446
-        Layout.preferredHeight: 330
-        Layout.minimumWidth: 360
-        Layout.minimumHeight: 300
+        Layout.preferredWidth: 510
+        Layout.preferredHeight: 334
+        Layout.minimumWidth: 425
+        Layout.minimumHeight: 315
         color: "#102427"; radius: 15
-        readonly property int split: Math.round(width * 0.38)
+        readonly property int split: Math.round(width * 0.445)
         Keys.onEscapePressed: root.expanded = false
-        ListView {
-            id: apps
-            x: 9; y: 10; width: popup.split - 18; height: popup.height - 20
-            model: root.apps
-            spacing: 4
-            clip: true
-            boundsBehavior: Flickable.StopAtBounds
-            onVisibleChanged: if (visible) positionViewAtBeginning()
-            delegate: Rectangle {
-                required property var modelData
-                width: apps.width; height: 35; radius: 9
-                color: hit.containsMouse ? "#315254" : "#1b3438"
-                Kirigami.Icon {
-                    x: 9; width: 22; height: 22
-                    anchors.verticalCenter: parent.verticalCenter
-                    source: modelData.glyph
+        Item {
+            id: center
+            x: 12; y: 12; width: popup.split-24; height: popup.height-24
+            Rectangle {
+                id: card
+                width: parent.width; height: 103; radius: 18; color: "#1b363a"
+                Rectangle {
+                    id: art
+                    x: 11; y: 10; width: 40; height: width; radius: 12; color: "#2c5151"
+                    Kirigami.Icon {
+                        anchors.centerIn: parent; width: 23; height: width
+                        source: root.player ? "audio-x-generic" : "list-add"
+                        color: "#92dfc8"; isMask: true
+                    }
                 }
                 Text {
-                    x: 39; width: parent.width-46
-                    anchors.verticalCenter: parent.verticalCenter
-                    color: "#fff1db"; text: modelData.label; textFormat: Text.PlainText
-                    elide: Text.ElideRight; font.pixelSize: 14; font.family: "Fira Sans"
+                    x: 59; y: root.player ? 11 : 9; width: parent.width-x-8
+                    height: root.player ? 20 : 42; verticalAlignment: Text.AlignVCenter
+                    text: root.player ? (root.title || root.player.identity || "Мультимедиа") : "Добавить\nмультимедиа"
+                    font.family: "Fira Sans"; font.pixelSize: 15; font.weight: Font.DemiBold
+                    textFormat: Text.PlainText; elide: Text.ElideRight; color: "#fff1db"
+                }
+                Text {
+                    x: 59; y: 31; width: parent.width-x-8; visible: !!root.player
+                    text: root.artist || root.player?.identity || ""; textFormat: Text.PlainText
+                    font.family: "Fira Sans"; font.pixelSize: 13; color: "#a2c8c1"; elide: Text.ElideRight
                 }
                 MouseArea {
-                    id: hit; anchors.fill: parent; hoverEnabled: true
+                    width: parent.width; height: 53
                     cursorShape: Qt.PointingHandCursor
-                    onClicked: root.launch(parent.modelData.uid)
+                    onClicked: pick.open()
+                }
+                Row {
+                    anchors.horizontalCenter: parent.horizontalCenter; y: 56; spacing: Math.min(16,(card.width-116)/2)
+                    ActionButton {
+                        icon: "media-skip-backward-symbolic"; label: "Предыдущий трек"
+                        enabled: root.player?.canGoPrevious ?? false
+                        onClicked: root.changeTrack(-1)
+                    }
+                    ActionButton {
+                        icon: root.playing ? "media-playback-pause-symbolic" : "media-playback-start-symbolic"
+                        label: root.playing ? "Пауза" : "Воспроизвести"
+                        primary: true
+                        enabled: !root.player || (root.playing ? root.player.canPause : root.player.canPlay)
+                        onClicked: root.player ? root.playPause() : pick.open()
+                    }
+                    ActionButton {
+                        icon: "media-skip-forward-symbolic"; label: "Следующий трек"
+                        enabled: root.player?.canGoNext ?? false
+                        onClicked: root.changeTrack(1)
+                    }
+                }
+            }
+            Row {
+                y: 113; width: parent.width; height: parent.height-y-52; spacing: 9
+                Level { lightMode: true; width: Math.floor((parent.width-18)/3); height: parent.height }
+                Level { width: Math.floor((parent.width-18)/3); height: parent.height }
+                Rectangle {
+                    width: Math.floor((parent.width-18)/3); height: parent.height; radius: 21
+                    color: clipButton.containsMouse ? "#365358" : "#1d383c"
+                    Accessible.name: "Буфер обмена"
+                    Accessible.role: Accessible.Button
+                    Column {
+                        anchors.centerIn: parent; spacing: 8
+                        Kirigami.Icon {
+                            anchors.horizontalCenter: parent.horizontalCenter; width: 23; height: width
+                            source: "edit-paste"; isMask: true; color: "#ffad85"
+                        }
+                        Text {
+                            anchors.horizontalCenter: parent.horizontalCenter; text: "Буфер"; color: "#fff1db"
+                            font.pixelSize: 12; font.family: "Fira Sans"
+                        }
+                    }
+                    MouseArea {
+                        id: clipButton; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor
+                        onClicked: {
+                            root.expanded=false
+                            control.connectSource("qdbus6 org.kde.klipper /klipper org.kde.klipper.klipper.showKlipperPopupMenu")
+                        }
+                    }
+                }
+            }
+            Rectangle {
+                width: parent.width; height: 42; anchors.bottom: parent.bottom; radius: 14
+                color: "#182f34"; border.width: 1; border.color: prompt.activeFocus ? "#86d9c1" : "#345357"
+                Text {
+                    x: 10; anchors.verticalCenter: parent.verticalCenter; text: ">_"
+                    color: "#83daba"; font.family: "JetBrains Mono"; font.pixelSize: 14
+                }
+                Text {
+                    anchors.fill: prompt; verticalAlignment: Text.AlignVCenter
+                    text: "OpenCode"; color: "#cfddd6"; font.pixelSize: 14; font.family: "Fira Sans"
+                    visible: !prompt.text && !prompt.preeditText
+                }
+                TextInput {
+                    id: prompt
+                    x: 34; width: parent.width-71; height: parent.height; clip: true
+                    font.family: "Fira Sans"; font.pixelSize: 14; color: "#fff1db"
+                    maximumLength: 2048; selectByMouse: true; verticalAlignment: Text.AlignVCenter
+                    Accessible.name: "Запрос OpenCode"
+                    onAccepted: { root.openAgent(text); clear() }
+                }
+                ActionButton {
+                    width: 28; anchors.right: parent.right; anchors.rightMargin: 6
+                    anchors.verticalCenter: parent.verticalCenter
+                    primary: true; label: "Открыть OpenCode"; icon: "go-up"
+                    onClicked: { root.openAgent(prompt.text); prompt.clear() }
                 }
             }
         }
