@@ -35,9 +35,9 @@ def instrument(data):
             interval: 850
             running: root.expanded
             onTriggered: {
-                console.log("Plavni menu", root.ciPass, list.count)
+                console.log("Plavni menu", root.ciPass, list.count, catalog.count, entries.count, entries.model?.count, entries.objectAt(0)?.favoriteId)
                 if (root.ciPass===1) return
-                search.text=["","","plavnicheckgui","plavnichecktty","com.mitchellh.ghostty.desktop"][root.ciPass]
+                search.text=["","","plavnicheckgui","plavnichecktty","com.mitchellh.ghostty.desktop","org.kde.kate.desktop","org.kde.dolphin.desktop"][root.ciPass]
                 submit.start()
             }
         }

@@ -1,13 +1,13 @@
 #!/bin/bash
 set -eu
 export DISPLAY=:91 XDG_RUNTIME_DIR="$(mktemp -d)" QT_QPA_PLATFORM=xcb XDG_SESSION_TYPE=x11
-export KDE_FULL_SESSION=true KDE_SESSION_VERSION=6 XDG_CURRENT_DESKTOP=KDE
+export XDG_MENU_PREFIX=plasma- KDE_FULL_SESSION=true KDE_SESSION_VERSION=6 XDG_CURRENT_DESKTOP=KDE
 export QT_QUICK_BACKEND=software LANG=ru_RU.UTF-8 LC_ALL=ru_RU.UTF-8 PYTHONPATH=/src
 trap 'test ! -f /tmp/kwin.log || { tail -70 /tmp/kwin.log || true; tail -90 desktop.log; cp desktop.log /shots/; }' EXIT
 Xvfb :91 -screen 0 1600x900x24 -ac -nolisten tcp >/tmp/xlog 2>&1 &
 sleep 1
 export LIBGL_ALWAYS_SOFTWARE=1 QT_FORCE_STDERR_LOGGING=1 QT_LOGGING_TO_CONSOLE=1 QT_NO_XDG_DESKTOP_PORTAL=1
-dbus-update-activation-environment DISPLAY XDG_RUNTIME_DIR XDG_SESSION_TYPE XDG_CURRENT_DESKTOP KDE_FULL_SESSION KDE_SESSION_VERSION LANG LC_ALL QT_QPA_PLATFORM QT_QUICK_BACKEND
+dbus-update-activation-environment XDG_MENU_PREFIX DISPLAY XDG_RUNTIME_DIR XDG_SESSION_TYPE XDG_CURRENT_DESKTOP KDE_FULL_SESSION KDE_SESSION_VERSION LANG LC_ALL QT_QPA_PLATFORM QT_QUICK_BACKEND
 python /src/tests/check.py
 pacman -Q plasma-workspace plasma-desktop opencode plasma-pa powerdevil
 opencode --help > /tmp/agent-usage 2>&1
@@ -15,7 +15,9 @@ grep -Ei 'prompt|message|opencode mini|opencode run' /tmp/agent-usage | head -12
 opencode mini --help 2>&1 | grep -Ei 'prompt|message' | head -8 || true
 ls /usr/share/icons/
 PYTHONPATH=/src:/src/tests python -c 'import widgets; widgets.fixtures()'
+ls -l /etc/xdg/menus
 kbuildsycoca6 --noincremental > /tmp/cache.log 2>&1
+head -15 /tmp/cache.log
 python - <<'PY'
 import installer as i
 data=i.resources()
@@ -153,6 +155,19 @@ capture terminal
 grep 'Plavni selection' desktop.log
 pgrep -x ghostty
 source /src/tests/dock.sh
+# Confirm that normal GUI processes actually create windows under KWin.
+for app in kate dolphin; do
+    toggle_menu
+    sleep 5
+    cat > "$HOME/check-$app.js" <<JS
+const found = workspace.windowList().some(w => w.normalWindow && String(w.resourceClass).toLowerCase().includes("$app"))
+print("Plavni-window-$app-" + found)
+JS
+    id=$(qdbus6 org.kde.KWin /Scripting org.kde.kwin.Scripting.loadScript "$HOME/check-$app.js" "check-$app")
+    qdbus6 org.kde.KWin /Scripting/Script"$id" org.kde.kwin.Script.run
+    sleep 1
+    grep "Plavni-window-$app-true" /tmp/kwin.log
+done
 # A blank virtual output and a launcher which never opened must fail the job.
 python - <<'PY'
 import subprocess
