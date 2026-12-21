@@ -94,9 +94,20 @@ sleep 3
 capture launcher
 toggle_menu
 sleep 1
-ghostty +show-config | grep -E '^(font-family |font-size |background |foreground |cursor-color |window-padding)' || true
+ghostty +show-config > /tmp/terminal.conf
+grep -Fx 'font-family = JetBrains Mono' /tmp/terminal.conf
+grep -Fxi 'background = #0b191e' /tmp/terminal.conf
+grep -Fxi 'foreground = #fff1db' /tmp/terminal.conf
+grep -Fxi 'cursor-color = #ff946d' /tmp/terminal.conf
 export GSK_RENDERER=gl GDK_BACKEND=wayland
 dbus-update-activation-environment GSK_RENDERER GDK_BACKEND
+# No user systemd in dbus-run-session. Start the packaged service's command
+# here, then use the same GIO application entry as Plavni.
+cat /usr/share/dbus-1/services/com.mitchellh.ghostty.service
+grep '^ExecStart=' /usr/lib/systemd/user/app-com.mitchellh.ghostty.service || true
+grep -E '^(Exec|DBusActivatable)=' /usr/share/applications/com.mitchellh.ghostty.desktop
+ghostty --gtk-single-instance=true --initial-window=false &
+sleep 2
 python -I /src/ui/apps.py com.mitchellh.ghostty.desktop
 sleep 4
 capture terminal
