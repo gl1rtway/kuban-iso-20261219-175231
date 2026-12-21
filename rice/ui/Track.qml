@@ -128,15 +128,30 @@ PlasmoidItem {
             id: rail
             width: parent.width; height: parent.height; radius: 22
             color: "#1d383c"
-            Rectangle {
-                anchors.bottom: parent.bottom
-                width: parent.width; height: Math.max(0,level.percent*parent.height/100)
-                radius: Math.min(rail.radius,height/2)
-                color: level.tint
-                Rectangle {
-                    visible: parent.height>rail.radius
-                    width: parent.width; height: Math.min(rail.radius,parent.height-rail.radius)
-                    color: parent.color
+            // Keep the same rounded outline even for very small fills. A plain
+            // Item.clip cuts a rectangle, so clip the paint to the actual rail.
+            Canvas {
+                anchors.fill: parent
+                property real fraction: Math.max(0,Math.min(1,level.percent/100))
+                onFractionChanged: requestPaint()
+                onWidthChanged: requestPaint()
+                onHeightChanged: requestPaint()
+                onPaint: {
+                    const ctx = getContext("2d")
+                    ctx.clearRect(0,0,width,height)
+                    const h = height*fraction
+                    if (h<=0) return
+                    const r = Math.min(rail.radius,width/2,height/2)
+                    ctx.save()
+                    ctx.beginPath()
+                    ctx.roundedRect(0,0,width,height,r,r)
+                    ctx.clip()
+                    ctx.beginPath()
+                    const cap = Math.min(r,h/2)
+                    ctx.roundedRect(0,height-h,width,h,cap,cap)
+                    ctx.fillStyle = level.tint
+                    ctx.fill()
+                    ctx.restore()
                 }
             }
             Text {
@@ -149,7 +164,7 @@ PlasmoidItem {
                 width: 24; height: 24; anchors.horizontalCenter: parent.horizontalCenter
                 anchors.bottom: parent.bottom; anchors.bottomMargin: 12
                 source: level.lightMode ? "brightness-high-symbolic" : level.percent===0 ? "audio-volume-muted-symbolic" : "audio-volume-high-symbolic"
-                isMask: true; color: level.percent>25 ? "#0b191e" : level.tint
+                isMask: true; color: level.percent>14 ? "#0b191e" : "#fff1db"
             }
             MouseArea {
                 id: drag

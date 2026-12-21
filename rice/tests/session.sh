@@ -14,10 +14,15 @@ opencode --help > /tmp/agent-usage 2>&1
 grep -Ei 'prompt|message|opencode mini|opencode run' /tmp/agent-usage | head -12 || true
 opencode mini --help 2>&1 | grep -Ei 'prompt|message' | head -8 || true
 ls /usr/share/icons/
+PYTHONPATH=/src:/src/tests python -c 'import widgets; widgets.fixtures()'
 kbuildsycoca6 --noincremental > /tmp/cache.log 2>&1
 python - <<'PY'
 import installer as i
 data=i.resources()
+import sys
+sys.path.insert(0,'/src/tests')
+import widgets
+widgets.instrument(data)
 # Model the upgrade from a version that didn't ship a KWin plugin.
 for rel in i.plugin_files(): data.pop(rel)
 snap=i.snapshot(data)
@@ -32,7 +37,6 @@ print(i.run('ghostty','+validate-config'))
 
 i.run('kwriteconfig6','--file',str(i.CONF/'kwinrc'),'--group','Plugins','--key',i.PLUGIN+'Enabled','--delete')
 PY
-python -I /src/ui/apps.py | python -c "import sys,json; a=json.load(sys.stdin);print(len(a),'apps');assert len(a)>1"
 fastfetch -c ~/.local/share/fastfetch/plavni.jsonc >/dev/null
 touch desktop.log
 unset DISPLAY
@@ -106,6 +110,11 @@ sleep 3
 capture calendar
 toggle_calendar
 sleep 1
+toggle_calendar
+sleep 2
+capture partial
+toggle_calendar
+sleep 1
 toggle_menu() {
     qdbus6 org.kde.plasmashell /PlasmaShell org.kde.PlasmaShell.activateLauncherMenu
 }
@@ -122,15 +131,26 @@ grep -Fxi 'cursor-color = #ff946d' /tmp/terminal.conf
 export GSK_RENDERER=gl GDK_BACKEND=wayland
 dbus-update-activation-environment GSK_RENDERER GDK_BACKEND
 # No user systemd in dbus-run-session. Start the packaged service's command
-# here, then use the same GIO application entry as Plavni.
+# here before launching entries through the Plavni menu.
 cat /usr/share/dbus-1/services/com.mitchellh.ghostty.service
 grep '^ExecStart=' /usr/lib/systemd/user/app-com.mitchellh.ghostty.service || true
 grep -E '^(Exec|DBusActivatable)=' /usr/share/applications/com.mitchellh.ghostty.desktop
 ghostty --gtk-single-instance=true --initial-window=false &
 sleep 2
-python -I /src/ui/apps.py com.mitchellh.ghostty.desktop
+for kind in gui tty; do
+    toggle_menu
+    for attempt in {1..24}; do
+        if test -e "$HOME/launched-$kind"; then break; fi
+        sleep 0.5
+    done
+    test -e "$HOME/launched-$kind"
+    echo "Verified menu launch: $kind"
+    sleep 1
+done
+toggle_menu
 sleep 4
 capture terminal
+grep 'Plavni selection' desktop.log
 pgrep -x ghostty
 source /src/tests/dock.sh
 # A blank virtual output and a launcher which never opened must fail the job.

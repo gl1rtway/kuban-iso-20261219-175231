@@ -1,41 +1,81 @@
 import QtQuick
 import QtQuick.Layouts
 import org.kde.plasma.plasmoid
-import org.kde.plasma.plasma5support as Support
+import org.kde.plasma.private.kicker as Kicker
+import QtQuick.Controls as Controls
 import org.kde.kirigami as Kirigami
 
 PlasmoidItem {
     id: root
-    readonly property string catalogCommand: @APP_CMD@
     property var apps: []
     property bool loaded: false
     property string errorText: ""
     Plasmoid.icon: "plavni-sun"
     preferredRepresentation: compactRepresentation
 
-    function launch(uid) {
-        if (!/^[a-zA-Z0-9_.+-]+\.desktop$/.test(uid)) return
-        engine.connectSource(catalogCommand + " " + uid)
-        root.expanded=false
+    // With the optional groups disabled, row zero is All Applications.
+    Kicker.RootModel {
+        id: catalog
+        appletInterface: root
+        showAllApps: true
+        showAllAppsCategorized: false
+        showTopLevelItems: true
+        showSeparators: false
+        showFavoritesPlaceholder: false
+        showRecentApps: false
+        showRecentDocs: false
+        showRecentFolders: false
+        showPowerSession: false
+        paginate: false
+        onModelReset: Qt.callLater(root.refreshApps)
     }
-
-    Support.DataSource {
-        id: engine
-        engine: "executable"
-        connectedSources: []
-        onNewData: function(sourceName, data) {
-            disconnectSource(sourceName)
-            if (sourceName !== root.catalogCommand) return
-            try {
-                root.apps=JSON.parse(data.stdout)
-                root.errorText=""
-            } catch(e) {
-                root.errorText="Не удалось прочитать приложения. Проверь python-gobject."
+    Instantiator {
+        id: entries
+        model: null
+        delegate: QtObject {
+            required property int index
+            required property string display
+            required property string favoriteId
+            required property string description
+            required property var decoration
+        }
+        onObjectAdded: Qt.callLater(root.collectApps)
+        onObjectRemoved: Qt.callLater(root.collectApps)
+    }
+    function refreshApps() {
+        entries.model = catalog.count ? catalog.modelForRow(0) : null
+        Qt.callLater(root.collectApps)
+    }
+    function collectApps() {
+        const items = []
+        for (let row=0; row<entries.count; ++row) {
+            const app = entries.objectAt(row)
+            if (app && app.favoriteId) {
+                items.push({uid:app.favoriteId,row:row,label:app.display,
+                    tags:app.favoriteId+" "+app.description,glyph:app.decoration})
             }
-            root.loaded=true
+        }
+        root.apps=items
+        root.loaded=true
+    }
+    function launch(app) {
+        if (!app) return
+        // The filtered row is not the source row. Also guard against a
+        // package being installed or removed while the menu is open.
+        const current=entries.objectAt(app.row)
+        if (current && current.favoriteId===app.uid && entries.model &&
+                entries.model.trigger(app.row,"",null)) {
+            root.expanded=false
+        } else {
+            root.errorText="Не удалось открыть «"+app.label+"»"
+            root.refreshApps()
         }
     }
-    onExpandedChanged: if (root.expanded) engine.connectSource(catalogCommand)
+    Component.onCompleted: Qt.callLater(root.refreshApps)
+    onExpandedChanged: if (root.expanded) {
+        root.errorText=""
+        root.refreshApps()
+    }
     compactRepresentation: Rectangle {
         id: badge
         Layout.minimumWidth: 108
@@ -103,8 +143,8 @@ PlasmoidItem {
                 id: search; x: 44; width: parent.width-58; height: parent.height
                 focus: true; font.pixelSize: 16; color: "#fff6e9"; selectByMouse: true; clip: true
                 verticalAlignment: TextInput.AlignVCenter
-                onTextChanged: list.currentIndex=0
-                onAccepted: if (list.count) root.launch(menu.hits[Math.max(0,list.currentIndex)].uid)
+                onTextChanged: { root.errorText=""; list.currentIndex=0 }
+                onAccepted: if (list.count) root.launch(menu.hits[Math.max(0,list.currentIndex)])
                 Keys.onEscapePressed: root.expanded=false
                 Keys.onDownPressed: list.incrementCurrentIndex()
                 Keys.onUpPressed: list.decrementCurrentIndex()
@@ -112,7 +152,8 @@ PlasmoidItem {
         }
         Text {
             x: 22; y: 130
-            text: (menu.needle ? "НАЙДЕНО" : "ПРИЛОЖЕНИЯ")+"   /   "+list.count
+            width: parent.width-44; elide: Text.ElideRight; textFormat: Text.PlainText
+            text: root.errorText || (menu.needle ? "НАЙДЕНО" : "ПРИЛОЖЕНИЯ")+"   /   "+list.count
             color: "#ff986f"; font.pixelSize: 11; font.letterSpacing: 1.6; font.weight: Font.DemiBold
         }
         ListView {
@@ -120,6 +161,7 @@ PlasmoidItem {
             x: 12; y: 153; width: parent.width-24; height: parent.height-y-12
             clip: true; spacing: 2; keyNavigationWraps: true
             boundsBehavior: Flickable.StopAtBounds
+            Controls.ScrollBar.vertical: Controls.ScrollBar {}
             model: menu.hits
             delegate: Rectangle {
                 required property var modelData
@@ -136,13 +178,13 @@ PlasmoidItem {
                     font.pixelSize: 16; font.family: "Fira Sans"
                 }
                 Text { visible: parent.ListView.isCurrentItem; text: "↵"; anchors.right: parent.right; anchors.rightMargin: 14; anchors.verticalCenter: parent.verticalCenter; color: "#ffa27c"; font.pixelSize: 20 }
-                MouseArea { id: hover; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: root.launch(parent.modelData.uid) }
+                MouseArea { id: hover; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: root.launch(parent.modelData) }
             }
         }
         Text {
             anchors.centerIn: parent; width: parent.width-36; wrapMode: Text.Wrap; horizontalAlignment: Text.AlignHCenter
             visible: !list.count; color: "#a6beba"; font.pixelSize: 15
-            text: root.errorText || (root.loaded ? "Ничего не найдено" : "Загрузка…")
+            text: (root.loaded ? "Ничего не найдено" : "Загрузка…")
         }
     }
 }
