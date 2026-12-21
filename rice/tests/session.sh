@@ -15,10 +15,13 @@ kbuildsycoca6 --noincremental > /tmp/cache.log 2>&1
 python - <<'PY'
 import installer as i
 data=i.resources()
+# Model the upgrade from a version that didn't ship a KWin plugin.
+for rel in i.plugin_files(): data.pop(rel)
 snap=i.snapshot(data)
 i.atomic(i.ACTIVE,snap.name,0o600)
 for rel,d in data.items(): i.atomic(i.DATA/rel,d)
 i.settings()
+i.run('kwriteconfig6','--file',str(i.CONF/'kwinrc'),'--group','Plugins','--key',i.PLUGIN+'Enabled','--delete')
 PY
 python -I /src/ui/apps.py | python -c "import sys,json; a=json.load(sys.stdin);print(len(a),'apps');assert len(a)>1"
 fastfetch -c ~/.local/share/fastfetch/plavni.jsonc >/dev/null
