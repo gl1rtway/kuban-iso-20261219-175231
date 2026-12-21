@@ -133,7 +133,7 @@ PlasmoidItem {
             readonly property date first: new Date(root.now.getFullYear(),root.now.getMonth()+root.offset,1,12)
             readonly property int start: (first.getDay()+6)%7
             readonly property int days: new Date(first.getFullYear(),first.getMonth()+1,0,12).getDate()
-            readonly property string month: first.toLocaleDateString(root.ru,"MMMM yyyy")
+            readonly property string month: root.ru.standaloneMonthName(first.getMonth()) + " " + first.getFullYear()
             Text {
                 y: 10; anchors.horizontalCenter: parent.horizontalCenter
                 text: Qt.formatTime(root.now,"HH:mm"); color: "#fff1db"
