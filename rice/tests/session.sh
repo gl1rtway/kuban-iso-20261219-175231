@@ -117,6 +117,12 @@ sleep 2
 capture partial
 toggle_calendar
 sleep 1
+toggle_calendar
+sleep 2
+capture power
+grep -F 'Plavni power recorder lock sleep logout1 reboot1 off1' desktop.log
+toggle_calendar
+sleep 1
 toggle_menu() {
     qdbus6 org.kde.plasmashell /PlasmaShell org.kde.PlasmaShell.activateLauncherMenu
 }

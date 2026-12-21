@@ -1,5 +1,6 @@
 import QtQuick
 import QtQuick.Layouts
+import org.kde.kworkspace as KWorkspace
 import QtQuick.Controls as Controls
 import QtQuick.Dialogs as Dialogs
 import org.kde.plasma.plasmoid
@@ -15,6 +16,10 @@ PlasmoidItem {
     readonly property var ru: Qt.locale("ru_RU")
     property int offset: 0
     preferredRepresentation: compactRepresentation
+
+    KWorkspace.SessionManagement { id: session }
+    readonly property int confirmMode: KWorkspace.SessionManagement.ConfirmationMode.ForcePrompt
+    property bool powerOpen: false
 
     Mpris.Mpris2Model { id: media }
     readonly property var player: media.currentPlayer
@@ -73,7 +78,9 @@ PlasmoidItem {
         running: true; repeat: true; interval: root.expanded ? 1000 : 30000
         onTriggered: root.now = new Date()
     }
-    onExpandedChanged: if (root.expanded) {
+    onExpandedChanged: {
+        root.powerOpen = false
+        if (!root.expanded) return
         root.now = new Date()
         root.offset = 0
     }
@@ -109,6 +116,44 @@ PlasmoidItem {
             id: hover; anchors.fill: parent; hoverEnabled: true
             cursorShape: Qt.PointingHandCursor; onClicked: button.clicked()
         }
+    }
+    component HubButton: Controls.AbstractButton {
+        id: tile
+        required property string glyph
+        property bool compact: false
+        property bool warm: false
+        hoverEnabled: true
+        focusPolicy: Qt.StrongFocus
+        padding: 0
+        opacity: enabled ? 1 : 0.46
+        Accessible.name: text
+        background: Rectangle {
+            radius: tile.compact ? 18 : 13
+            color: tile.warm ? (tile.hovered || tile.down ? "#744637" : "#4b322e")
+                             : (tile.hovered || tile.down ? "#365358" : "#1d383c")
+            border.color: tile.visualFocus ? "#85d9c2" : "transparent"
+        }
+        contentItem: Item {
+            Kirigami.Icon {
+                id: emblem
+                x: tile.compact ? (parent.width-width)/2 : 12
+                y: (parent.height-height)/2 - (tile.compact ? 9 : 0)
+                width: tile.compact ? 22 : 20; height: width
+                source: tile.glyph; isMask: true
+                color: tile.warm ? "#ffad85" : "#8addc5"
+            }
+            Text {
+                x: tile.compact ? 2 : 41
+                width: parent.width-x-(tile.compact ? 2 : 6)
+                y: tile.compact ? emblem.y+emblem.height+3 : (parent.height-height)/2
+                text: tile.text; color: tile.warm ? "#ffb18c" : "#fff1db"
+                horizontalAlignment: tile.compact ? Text.AlignHCenter : Text.AlignLeft
+                font.family: "Fira Sans"; font.pixelSize: tile.compact ? 12 : 15
+                fontSizeMode: Text.HorizontalFit; minimumPixelSize: 10
+                font.weight: Font.Medium
+            }
+        }
+        HoverHandler { cursorShape: Qt.PointingHandCursor }
     }
     component Level: Item {
         id: level
@@ -230,9 +275,17 @@ PlasmoidItem {
         Layout.minimumHeight: 315
         color: "#102427"; radius: 15
         readonly property int split: Math.round(width * 0.445)
-        Keys.onEscapePressed: root.expanded = false
+        function backToControls() {
+            root.powerOpen=false
+            powerTile.forceActiveFocus()
+        }
+        Keys.onEscapePressed: {
+            if (root.powerOpen) backToControls()
+            else root.expanded=false
+        }
         Item {
             id: center
+            visible: !root.powerOpen
             x: 12; y: 12; width: popup.split-24; height: popup.height-24
             Rectangle {
                 id: card
@@ -288,27 +341,24 @@ PlasmoidItem {
                 y: 113; width: parent.width; height: parent.height-y-52; spacing: 9
                 Level { lightMode: true; width: Math.floor((parent.width-18)/3); height: parent.height }
                 Level { width: Math.floor((parent.width-18)/3); height: parent.height }
-                Rectangle {
-                    width: Math.floor((parent.width-18)/3); height: parent.height; radius: 21
-                    color: clipButton.containsMouse ? "#365358" : "#1d383c"
-                    Accessible.name: "Буфер обмена"
-                    Accessible.role: Accessible.Button
-                    Column {
-                        anchors.centerIn: parent; spacing: 8
-                        Kirigami.Icon {
-                            anchors.horizontalCenter: parent.horizontalCenter; width: 23; height: width
-                            source: "edit-paste"; isMask: true; color: "#ffad85"
-                        }
-                        Text {
-                            anchors.horizontalCenter: parent.horizontalCenter; text: "Буфер"; color: "#fff1db"
-                            font.pixelSize: 12; font.family: "Fira Sans"
-                        }
-                    }
-                    MouseArea {
-                        id: clipButton; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor
+                Column {
+                    width: Math.floor((parent.width-18)/3); height: parent.height; spacing: 9
+                    HubButton {
+                        width: parent.width; height: (parent.height-parent.spacing)/2
+                        glyph: "edit-paste"; text: "Буфер"; compact: true
+                        Accessible.name: "Буфер обмена"
                         onClicked: {
                             root.expanded=false
                             control.connectSource("qdbus6 org.kde.klipper /klipper org.kde.klipper.klipper.showKlipperPopupMenu")
+                        }
+                    }
+                    HubButton {
+                        id: powerTile
+                        width: parent.width; height: (parent.height-parent.spacing)/2
+                        glyph: "system-shutdown"; text: "Питание"; compact: true; warm: true
+                        onClicked: {
+                            root.powerOpen=true
+                            backButton.forceActiveFocus()
                         }
                     }
                 }
@@ -339,6 +389,60 @@ PlasmoidItem {
                     primary: true; label: "Открыть OpenCode"; icon: "go-up"
                     onClicked: { root.openAgent(prompt.text); prompt.clear() }
                 }
+            }
+        }
+        Column {
+            id: powerMenu
+            anchors.fill: center
+            visible: root.powerOpen
+            spacing: 7
+            readonly property real rowHeight: (height-40-5*spacing)/5
+            Item {
+                width: parent.width; height: 40
+                ActionButton {
+                    id: backButton
+                    anchors.verticalCenter: parent.verticalCenter
+                    icon: "go-previous"; label: "Назад"
+                    activeFocusOnTab: true
+                    Keys.onReturnPressed: clicked()
+                    Keys.onSpacePressed: clicked()
+                    onClicked: popup.backToControls()
+                }
+                Text {
+                    anchors.centerIn: parent
+                    text: "Питание"; color: "#fff1db"
+                    font.family: "Fira Sans"; font.pixelSize: 18; font.weight: Font.DemiBold
+                }
+            }
+            HubButton {
+                width: parent.width; height: powerMenu.rowHeight
+                glyph: "system-lock-screen"; text: "Заблокировать"
+                enabled: session.canLock
+                onClicked: { session.lock(); root.expanded=false }
+            }
+            HubButton {
+                width: parent.width; height: powerMenu.rowHeight
+                glyph: "system-suspend"; text: "Спящий режим"
+                enabled: session.canSuspend
+                onClicked: { session.suspend(); root.expanded=false }
+            }
+            HubButton {
+                width: parent.width; height: powerMenu.rowHeight
+                glyph: "system-log-out"; text: "Выйти из сеанса…"
+                enabled: session.canLogout && root.confirmMode===1
+                onClicked: { session.requestLogout(root.confirmMode); root.expanded=false }
+            }
+            HubButton {
+                width: parent.width; height: powerMenu.rowHeight
+                glyph: "system-reboot"; text: "Перезагрузить…"
+                enabled: session.canReboot && root.confirmMode===1
+                onClicked: { session.requestReboot(root.confirmMode); root.expanded=false }
+            }
+            HubButton {
+                width: parent.width; height: powerMenu.rowHeight
+                glyph: "system-shutdown"; text: "Выключить…"; warm: true
+                enabled: session.canShutdown && root.confirmMode===1
+                onClicked: { session.requestShutdown(root.confirmMode); root.expanded=false }
             }
         }
         Rectangle { x: popup.split; y: 11; width: 1; height: popup.height-22; color: "#2a484b" }

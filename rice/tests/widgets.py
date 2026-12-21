@@ -52,3 +52,51 @@ def instrument(data):
             }
         }
 ''')
+
+    # Test actual menu handlers on a recorder. Never power down the runner.
+    track=data[i.TRACK_UI]
+    native="KWorkspace.SessionManagement { id: session }"
+    assert track.count(native)==1
+    track=track.replace(native,'''KWorkspace.SessionManagement { id: nativeProbe }
+    QtObject {
+        id: session
+        property bool canLock: true
+        property bool canSuspend: true
+        property bool canLogout: true
+        property bool canReboot: true
+        property bool canShutdown: true
+        property string seen: ""
+        function lock() { seen+="lock " }
+        function suspend() { seen+="sleep " }
+        function requestLogout(mode) { seen+="logout"+mode+" " }
+        function requestReboot(mode) { seen+="reboot"+mode+" " }
+        function requestShutdown(mode) { seen+="off"+mode }
+    }''')
+    start=track.index('            id: powerMenu')
+    end=track.index('        Rectangle { x: popup.split;',start)
+    menu=track[start:end]
+    assert menu.count('; root.expanded=false')==5
+    track=track[:start]+menu.replace('; root.expanded=false','')+track[end:]
+    data[i.TRACK_UI]=track.replace('        id: popup\n','''        id: popup
+        Timer {
+            interval: 550
+            running: root.expanded && root.ciPass===3
+            onTriggered: {
+                powerTile.clicked()
+                if (!powerMenu.visible || center.visible || session.seen!=="") return
+                backButton.clicked()
+                if (powerMenu.visible || !center.visible) return
+                powerTile.clicked()
+                console.log("Plavni power actions",powerMenu.children.length,root.confirmMode)
+                session.canShutdown=false
+                if (powerMenu.children[5].enabled) return
+                session.canShutdown=true
+                for (let j=1;j<=5;j++) {
+                    const button=powerMenu.children[j]
+                    if (!button.enabled) return
+                    button.clicked()
+                }
+                console.log("Plavni power recorder",session.seen)
+            }
+        }
+''')
