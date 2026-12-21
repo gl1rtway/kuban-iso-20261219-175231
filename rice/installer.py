@@ -81,6 +81,8 @@ def resources(data=DATA):
             out[ui+'sun.svg'] = read('sun.svg')
             cmd = '/usr/bin/python3 -I '+shlex.quote(str(data/ui/'apps.py'))
             code = code.replace('@APP_CMD@',json.dumps(cmd))
+        if ident == 'track':
+            code = calendar_code(data)
         out[root+'metadata.json'] = json.dumps(meta,indent=2)+'\n'
         out[ui+'main.qml'] = code
     out[SKY] = (SOURCE/'delta.jpg').read_bytes()
@@ -366,16 +368,51 @@ def update_dock():
         raise
     print('Док обновлён. Раскладка и закреплённые приложения сохранены.')
 
+TRACK_UI = 'plasma/plasmoids/os.kuban.plavni.track/contents/ui/main.qml'
+APPS_HELPER = 'plasma/plasmoids/os.kuban.plavni.launcher/contents/ui/apps.py'
+
+def calendar_code(data):
+    cmd = '/usr/bin/python3 -I '+shlex.quote(str(data/APPS_HELPER))
+    return read('Track.qml').replace('@APP_CMD@',json.dumps(cmd))
+
+def update_calendar():
+    if os.geteuid()==0:
+        raise RuntimeError('Запускай из Plasma без sudo.')
+    path = DATA/TRACK_UI
+    if path.is_symlink() or not path.is_file() or not (DATA/APPS_HELPER).is_file():
+        raise RuntimeError('Не найдены центральный виджет или меню установленных Плавней.')
+    ready()
+    if run('systemctl','--user','is-active',SERVICE,check=False) != 'active':
+        raise RuntimeError('Не запущена служба '+SERVICE)
+    old=path.read_bytes()
+    code=calendar_code(DATA).encode()
+    if old==code:
+        print('Календарь уже установлен.')
+        return
+    mode=path.stat().st_mode & 0o777
+    try:
+        atomic(path,code,mode)
+        run('systemctl','--user','restart',SERVICE)
+        ready()
+    except BaseException:
+        atomic(path,old,mode)
+        run('systemctl','--user','restart',SERVICE,check=False)
+        raise
+    print('Календарь установлен. Нажми на дату по центру верхней панели.')
+
 def main():
     arg = argparse.ArgumentParser(description='Плавни • Kuban OS / Plasma 6')
     group = arg.add_mutually_exclusive_group()
     group.add_argument('--restore',action='store_true',help='Вернуть прежние настройки')
+    group.add_argument('--update-calendar',action='store_true',help='Обновить только центральный виджет верхней панели')
     group.add_argument('--update-terminal',action='store_true',help='Добавить Ghostty в уже установленные Плавни')
     group.add_argument('--update-dock',action='store_true',help='Обновить панели Плавней и поведение окон без переустановки')
     group.add_argument('--export',type=Path,help='Распаковать в новый каталог без установки')
     arg.add_argument('--yes',action='store_true',help='Не спрашивать о смене оформления')
     opts = arg.parse_args()
-    if opts.update_terminal:
+    if opts.update_calendar:
+        update_calendar()
+    elif opts.update_terminal:
         update_terminal()
     elif opts.update_dock:
         update_dock()

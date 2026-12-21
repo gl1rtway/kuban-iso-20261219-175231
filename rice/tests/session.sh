@@ -86,6 +86,23 @@ capture() {
     magick /shots/"$1".jpg -resize 1200x -quality 82 webp:- | base64 -w 3000 | sed "s/^/SHOT$1 /"
 }
 capture desktop
+# Activate the actual plasmoid using a shortcut only in the disposable test session.
+widget=$(python - <<'PY'
+import installer as i
+print(i.evaluate("""panels().forEach(p=>p.widgets().forEach(w=>{
+    if(w.type==="os.kuban.plavni.track") {w.globalShortcut="Meta+Shift+F10";print(w.id)}
+}))"""))
+PY
+)
+sleep 1
+toggle_calendar() {
+    qdbus6 org.kde.kglobalaccel /component/plasmashell org.kde.kglobalaccel.Component.invokeShortcut "activate widget $widget"
+}
+toggle_calendar
+sleep 3
+capture calendar
+toggle_calendar
+sleep 1
 toggle_menu() {
     qdbus6 org.kde.plasmashell /PlasmaShell org.kde.PlasmaShell.activateLauncherMenu
 }
@@ -120,7 +137,7 @@ def shot(name):
     return subprocess.check_output(["magick","/shots/"+name+".jpg","-resize","120x68!","-depth","8","rgb:-"])
 a=shot("desktop")
 assert len(set(a))>80
-for name in ("launcher","terminal"):
+for name in ("calendar","launcher","terminal"):
     assert sum(abs(c-d)>32 for c,d in zip(a,shot(name)))>350
 PY
 if grep -Ei 'os.kuban.plavni.*(TypeError|ReferenceError|is not a type|is not installed|is not defined|is not available)' desktop.log; then exit 1; fi
