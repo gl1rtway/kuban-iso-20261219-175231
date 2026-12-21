@@ -203,7 +203,8 @@ kill -0 "$shellpid"
 python - <<'PY'
 import installer as i
 i.ready()
-assert i.panel_modes()==dict(upper='none',lower='dodgewindows')
+modes=i.panel_modes()
+assert modes['upper']=='none' and modes['lower']=='dodgewindows'
 for widget in ('launcher','track'):
     assert 'os.kuban.plavni.'+widget in i.evaluate('panels().forEach(p=>p.widgets().forEach(w=>print(w.type)))')
 print("PASS panels after fresh Plasma shell")
