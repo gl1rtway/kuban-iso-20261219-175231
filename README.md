@@ -4,7 +4,21 @@
 
 ![Плавни в Plasma](rice/desktop.webp)
 
-[Скачать Plavni.zip](https://github.com/gl1rtway/kuban-iso-20261219-175231/raw/refs/heads/main/Plavni.zip) · [Исходники](rice/) · [Проверки](https://github.com/gl1rtway/kuban-iso-20261219-175231/actions/runs/50843635096)
+[Скачать Plavni.zip](https://github.com/gl1rtway/kuban-iso-20261219-175231/raw/refs/heads/main/Plavni.zip) · [Исходники](rice/) · [Проверки](https://github.com/gl1rtway/kuban-iso-20261219-175231/actions/runs/50845754377)
+
+## Ghostty в уже установленных «Плавнях»
+
+Для первой установки перейди к [инструкции ниже](#установка). Если «Плавни» уже установлены, открой терминал в Plasma и выполни
+
+```bash
+curl -fL https://raw.githubusercontent.com/gl1rtway/kuban-iso-20261219-175231/main/Plavni.zip -o Plavni.zip && python3 Plavni.zip --update-terminal
+```
+
+Установщик добавит [Ghostty из Arch Extra](https://archlinux.org/packages/extra/x86_64/ghostty/) и JetBrains Mono, если они отсутствуют. Для установки пакетов он предложит полное обновление Arch через `sudo pacman -Syu --needed`. Запускай сам установщик без sudo.
+
+Ghostty станет терминалом по умолчанию в Plasma. На месте Konsole в доке появится мятный призрак. Если ярлык Ghostty уже закреплён, его положение сохранится. Обновление не меняет остальные панели, обои и глобальные сочетания клавиш. Konsole останется доступной в меню приложений.
+
+[Цвета и параметры Ghostty](rice/ui/ghostty.conf) хранятся в `~/.config/ghostty/plavni.ghostty`. В основной файл `config.ghostty` или существующий `config` установщик добавляет строку `config-file = plavni.ghostty`. [Ghostty читает подключённые файлы после основного](https://ghostty.org/docs/config), поэтому параметры оформления из «Плавней» имеют приоритет. Если задан `XDG_CONFIG_HOME`, файлы находятся в его подкаталоге `ghostty`. После обновления перезапусти Ghostty.
 
 ## Обновление панелей
 
@@ -18,14 +32,14 @@ curl -fL https://raw.githubusercontent.com/gl1rtway/kuban-iso-20261219-175231/ma
 
 ## Установка
 
-Войди в Plasma, сохрани работу и открой Konsole. Скачай установщик и сверь SHA-256.
+Войди в Plasma, сохрани работу и открой терминал. Скачай установщик и сверь SHA-256.
 
 ```bash
 curl -fL https://raw.githubusercontent.com/gl1rtway/kuban-iso-20261219-175231/main/Plavni.zip -o Plavni.zip
 sha256sum Plavni.zip
 ```
 
-Контрольная сумма этой версии — `38383d4434b683266b3e759c3eefe2f50490f06826ccec24b556c8dacc3f60e6`.
+Контрольная сумма этой версии — `ae954710d4f3ee7d6f5a2f7479adb11541fd5e28842ae497b72c321e250c4137`.
 
 Запусти **от обычного пользователя**. Распаковывать ZIP не нужно.
 
@@ -44,13 +58,13 @@ python3 Plavni.zip
 - **Верхняя панель** всегда видна при разворачивании. В полноэкранном режиме сценарий KWin «Плавни • Верхняя панель» оставляет для панели место у верхнего края экрана. В играх и приложениях с фиксированным разрешением результат может отличаться. Чтобы вернуть обычный режим F11, отключи этот сценарий в настройках KWin.
 - **Окна** используют декорацию Aurorae с тремя кнопками слева. Приложения со своими заголовками могут сохранить собственные кнопки.
 - **Заставка сеанса и блокировка** получают эмблему и пейзаж. Системный экран входа SDDM остаётся прежним.
-- **Konsole** получает профиль Plavni и JetBrains Mono. Если у тебя уже есть настройки Fastfetch, увидеть новый вариант можно командой `fastfetch -c "${XDG_DATA_HOME:-$HOME/.local/share}/fastfetch/plavni.jsonc"`.
+- **Ghostty** использует JetBrains Mono, кремовый текст на фоне цвета ночной воды, коралловый курсор и мятное выделение. Konsole сохраняет запасной профиль Plavni. Если у тебя уже есть настройки Fastfetch, увидеть новый вариант можно командой `fastfetch -c "${XDG_DATA_HOME:-$HOME/.local/share}/fastfetch/plavni.jsonc"`.
 
 ![Меню с поиском](rice/launcher.webp)
 
-![Оформление Konsole](rice/terminal.webp)
+![Оформление Ghostty](rice/terminal.webp)
 
-![Konsole в полноэкранном режиме с верхней панелью](rice/fullscreen.webp)
+![Ghostty в полноэкранном режиме с верхней панелью](rice/fullscreen.webp)
 
 ## Область изменений и откат
 
@@ -74,7 +88,7 @@ python3 Plavni.zip --export ./plavni-preview
 
 Последняя команда выгружает файлы оформления в новый каталог без изменения рабочего стола. Для установки из исходников запусти `python3 rice/installer.py`.
 
-[Тест сеанса](rice/tests/session.sh) запускает plasmashell на виртуальном экране KWin в Arch Linux с Wayland. [Тест дока](rice/tests/dock.sh) разворачивает Konsole, переводит окно в полноэкранный режим и возвращает прежний размер. Проверка сравнивает области обеих панелей на снимках. На снимках выше показаны рабочий стол, меню и окно Konsole из этого теста. Тест открывает меню через D-Bus и отдельно запускает Konsole через тот же модуль GIO, что и меню. Ввод с клавиатуры в поиске, управление плеером, загрузка ISO, вход через SDDM и перезапуск пользовательской службы systemd в тест не входят.
+[Тест сеанса](rice/tests/session.sh) запускает plasmashell на виртуальном экране KWin в Arch Linux с Wayland. [Тест дока](rice/tests/dock.sh) разворачивает Ghostty, переводит окно в полноэкранный режим и возвращает прежний размер. Проверка сравнивает области обеих панелей на снимках. На снимках выше показаны рабочий стол, меню и окно Ghostty из этого теста. В контейнере нет пользовательского systemd. Тест запускает процесс службы Ghostty вручную, открывает меню через D-Bus и отдельно вызывает Ghostty через тот же модуль GIO, что и меню. Ввод с клавиатуры в поиске, управление плеером, загрузка ISO, вход через SDDM и перезапуск пользовательской службы systemd в тест не входят.
 
 Реализация использует [API сценариев Plasma](https://develop.kde.org/docs/plasma/scripting/api/), [Aurorae](https://github.com/KDE/aurorae) и [Tela Circle Orange из Arch Extra](https://archlinux.org/packages/extra/any/tela-circle-icon-theme-orange/). Пейзаж создан для этой темы с помощью генератора изображений.
 
