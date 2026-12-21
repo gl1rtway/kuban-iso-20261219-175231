@@ -21,6 +21,12 @@ snap=i.snapshot(data)
 i.atomic(i.ACTIVE,snap.name,0o600)
 for rel,d in data.items(): i.atomic(i.DATA/rel,d)
 i.settings()
+assert 'ghostty' in i.DEPS
+assert i.run('kreadconfig6','--file','kdeglobals','--group','General','--key','TerminalApplication')=='ghostty'
+assert i.run('kreadconfig6','--file','kdeglobals','--group','General','--key','TerminalService')==i.GHOST_ID+'.desktop'
+print(i.run('pacman','-Q','ghostty'))
+print(i.run('ghostty','+validate-config'))
+
 i.run('kwriteconfig6','--file',str(i.CONF/'kwinrc'),'--group','Plugins','--key',i.PLUGIN+'Enabled','--delete')
 PY
 python -I /src/ui/apps.py | python -c "import sys,json; a=json.load(sys.stdin);print(len(a),'apps');assert len(a)>1"
@@ -54,6 +60,25 @@ i.panel_modes("autohide","none")
 i.update_dock()
 check_modes()
 time.sleep(2)
+def pins(new=None):
+    body="""const t=dock.widgets().find(w=>w.type==='org.kde.plasma.icontasks')
+    t.currentConfigGroup=['General']
+    @SET@
+    print(JSON.stringify(t.readConfig("launchers",[])))
+    return"""
+    import json
+    reply=i.evaluate(i.read('dock.js').replace('@UPDATE@',body.replace('@SET@','' if new is None else 't.writeConfig("launchers",'+json.dumps(new)+')')))
+    print('Dock launchers',reply)
+    arr=json.loads(reply)
+    return arr if isinstance(arr,list) else arr.split(',')
+initial=pins()
+ghost="applications:com.mitchellh.ghostty.desktop"
+assert ghost in initial
+pins(["applications:org.kde.konsole.desktop" if p==ghost else p for p in initial])
+i.update_terminal()
+assert pins()==initial
+i.update_terminal()
+assert pins()==initial
 print(i.evaluate('panels().forEach(p=>print(JSON.stringify([p.id, p.location, p.lengthMode, p.widgets().map(a=>a.type)])))'))
 PY
 capture() {
@@ -69,10 +94,13 @@ sleep 3
 capture launcher
 toggle_menu
 sleep 1
-python -I /src/ui/apps.py org.kde.konsole.desktop
+ghostty +show-config | grep -E '^(font-family |font-size |background |foreground |cursor-color |window-padding)' || true
+export GSK_RENDERER=gl GDK_BACKEND=wayland
+dbus-update-activation-environment GSK_RENDERER GDK_BACKEND
+python -I /src/ui/apps.py com.mitchellh.ghostty.desktop
 sleep 4
 capture terminal
-pgrep -x konsole
+pgrep -x ghostty
 source /src/tests/dock.sh
 # A blank virtual output and a launcher which never opened must fail the job.
 python - <<'PY'

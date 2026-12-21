@@ -2,7 +2,7 @@
 window_action() {
     local id
     cat > "$HOME/$1.js" <<JS
-const client = workspace.windowList().find(w => w.normalWindow && String(w.resourceClass).includes("konsole"))
+const client = workspace.windowList().find(w => w.normalWindow && String(w.resourceClass).includes("ghostty"))
 if (client) { $2 }
 JS
     id=$(qdbus6 org.kde.KWin /Scripting org.kde.kwin.Scripting.loadScript "$HOME/$1.js" "$1")

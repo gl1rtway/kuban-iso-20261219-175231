@@ -22,7 +22,8 @@ paper=tile('#81cfe9','<path d="M11 31 52 14 43 48 29 37 22 43 23 34 44 21 19 34Z
 shop=tile('#ffa77b','<path d="M16 23H48L51 48H13Z"/><path stroke="#ffddb5" stroke-width="3" d="M24 25V21A8 8 0 0 1 40 21V25" fill="none"/><path stroke-width="3" stroke="#823f3d" d="M32 30V42M26 36H38"/>')
 grid=tile('#ffb39a',''.join(f'<rect rx="4" width="14" height="14" x="{x}" y="{y}"/>' for x in (15,35) for y in (14,34)))
 monitor=tile('#76e6cd','<path d="M12 33H20L27 18L36 46L42 28L46 33H52" stroke="#85e7ce" stroke-width="4" fill="none"/>')
-icons=[(folder,'org.kde.dolphin dolphin system-file-manager'),(shell,'org.kde.konsole konsole utilities-terminal'),
+ghost=tile('#83DABA','<path d="M14 45V30a18 18 0 0 1 36 0v15q0 7-6 3l-5-4-7 6-7-6-5 4q-6 4-6-3z"/><path d="m23 24 6 6-6 6m10 0h8" fill="none" stroke="#103133" stroke-width="3.5"/><circle cx="39" cy="24" r="3.5" fill="#eb7048"/>')
+icons=[(ghost,'com.mitchellh.ghostty'),(folder,'org.kde.dolphin dolphin system-file-manager'),(shell,'org.kde.konsole konsole utilities-terminal'),
 (web,'firefox firefox-developer-edition org.mozilla.firefox chromium chromium-browser google-chrome brave-browser web-browser librewolf'),
 (system,'systemsettings systemsettings5 preferences-system org.kde.systemsettings'),
 (note,'org.kde.kate org.kde.kwrite kate kwrite accessories-text-editor'),(shop,'plasmadiscover org.kde.discover org.kde.plasmadiscover'),

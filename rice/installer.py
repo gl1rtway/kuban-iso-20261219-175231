@@ -27,7 +27,7 @@ ACTIVE = STATE/'active'
 SERVICE = 'plasma-plasmashell.service'
 DEPS = ('breeze breeze-cursors aurorae tela-circle-icon-theme-orange ttf-fira-sans '
         'ttf-montserrat ttf-jetbrains-mono fastfetch plasma5support playerctl python-gobject '
-        'kconfig qt6-tools konsole dolphin').split()
+        'kconfig qt6-tools ghostty konsole dolphin').split()
 CONFIGS = ('plasma-org.kde.plasma.desktop-appletsrc plasmashellrc plasmarc kdeglobals '
            'kwinrc kcminputrc kscreenlockerrc konsolerc ksplashrc kglobalshortcutsrc fastfetch/config.jsonc').split()
 SOURCE = files('ui')
@@ -104,6 +104,80 @@ def run(*args, check=True, timeout=40):
         raise RuntimeError(f'{args[0]} → {r.returncode} {r.stderr.strip()} {r.stdout.strip()}')
     return r.stdout.strip()
 
+GHOST_ID = 'com.mitchellh.ghostty'
+GHOST_CONF = 'ghostty/plavni.ghostty'
+GHOST_ICON = 'icons/Plavni/scalable/apps/'+GHOST_ID+'.svg'
+TERMINAL_KEYS = {'TerminalApplication':'ghostty','TerminalService':GHOST_ID+'.desktop'}
+
+def ghost_main():
+    # Ghostty reads the legacy name when the new name doesn't exist.
+    legacy = CONF/'ghostty/config'
+    modern = CONF/'ghostty/config.ghostty'
+    if not os.path.lexists(modern) and os.path.lexists(legacy):
+        return 'ghostty/config'
+    return 'ghostty/config.ghostty'
+
+def configure_ghostty():
+    main = CONF/ghost_main()
+    theme = CONF/GHOST_CONF
+    for p in (main,theme):
+        if p.is_symlink() or (p.exists() and not p.is_file()):
+            raise RuntimeError('Не перезаписываю ссылку или каталог '+str(p))
+    previous = main.read_bytes() if main.exists() else b''
+    # Don't truncate existing settings or overwrite their permissions.
+    mode = main.stat().st_mode & 0o777 if main.exists() else 0o600
+    atomic(theme,read('ghostty.conf'),0o600)
+    line = b'config-file = plavni.ghostty'
+    if line not in previous.splitlines():
+        newline = b'' if not previous or previous.endswith(b'\n') else b'\n'
+        atomic(main,previous+newline+b'\n# Kuban OS - Plavni\n'+line+b'\n',mode)
+    run('ghostty','+validate-config')
+    for key,value in TERMINAL_KEYS.items():
+        run('kwriteconfig6','--file',str(CONF/'kdeglobals'),'--group','General','--key',key,value)
+
+def ensure_packages(packages):
+    missing = [p for p in packages if subprocess.call(['pacman','-Qq',p],stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)]
+    if missing:
+        print('Для установки недостающих пакетов и обновления Arch потребуется sudo.',flush=True)
+        subprocess.run(['sudo','pacman','-Syu','--needed',*missing],check=True)
+
+def update_terminal():
+    if os.geteuid()==0 or not ACTIVE.is_file():
+        raise RuntimeError('Запусти от пользователя, у которого уже установлены Плавни.')
+    ready()
+    panel_modes()
+    name = ACTIVE.read_text().strip()
+    if not re.fullmatch(r'[0-9-]+',name): raise ValueError('Некорректная метка копии')
+    folder = STATE/name
+    manifest = folder/'manifest.json'
+    saved = json.loads(manifest.read_bytes())
+    tracked = {'config/'+n:CONF/n for n in [ghost_main(),GHOST_CONF]}
+    tracked['data/'+GHOST_ICON] = DATA/GHOST_ICON
+    for p in tracked.values():
+        if p.is_symlink() or (p.exists() and not p.is_file()):
+            raise RuntimeError('Не перезаписываю ссылку или каталог '+str(p))
+    ensure_packages(['ghostty','ttf-jetbrains-mono'])
+    paths = [manifest,CONF/'kdeglobals',*tracked.values()]
+    previous = {p:(p.read_bytes(),p.stat().st_mode & 0o777) if p.exists() else None for p in paths}
+    try:
+        for key,path in tracked.items():
+            if key not in saved:
+                entry = previous[path]
+                saved[key] = entry[1] if entry else None
+                if entry: atomic(folder/key,entry[0],0o600)
+        atomic(manifest,json.dumps(saved),0o600)
+        atomic(DATA/GHOST_ICON,icons.ghost)
+        configure_ghostty()
+        reply = evaluate(read('dock.js').replace('@UPDATE@',read('terminal.js')))
+        if 'PINS=' not in reply: raise RuntimeError('Не удалось обновить док. '+reply)
+    except BaseException:
+        for p,entry in previous.items():
+            if entry is None: p.unlink(missing_ok=True)
+            else: atomic(p,*entry)
+        raise
+    print('Ghostty назначен основным терминалом. Открой новое окно Ghostty.')
+
+
 def settings():
     run('plasma-apply-colorscheme','Plavni')
     prefs = {
@@ -128,6 +202,7 @@ def settings():
             flags = [v for k in group.split('/') for v in ['--group',k]]
             for key,value in entries.items():
                 run('kwriteconfig6','--file',str(CONF/file),*flags,'--key',key,value)
+    configure_ghostty()
     if not (CONF/'fastfetch/config.jsonc').exists():
         atomic(CONF/'fastfetch/config.jsonc',colors.fetch())
 
@@ -146,7 +221,7 @@ def layout():
     dirs = [DATA] + [Path(p) for p in os.environ.get('XDG_DATA_DIRS','/usr/local/share:/usr/share').split(':') if p]
     pins = []
     for group in ['org.kde.dolphin','firefox chromium brave-browser org.mozilla.firefox google-chrome',
-                  'org.kde.kate org.kde.kwrite','org.kde.konsole','org.kde.elisa spotify org.kde.gwenview',
+                  'org.kde.kate org.kde.kwrite',GHOST_ID,'org.kde.elisa spotify org.kde.gwenview',
                   'org.kde.discover','org.kde.plasma-systemmonitor','systemsettings org.kde.systemsettings']:
         for app in group.split():
             if any((d/'applications'/(app+'.desktop')).is_file() for d in dirs):
@@ -161,7 +236,7 @@ def snapshot(paths):
     folder = STATE/datetime.datetime.now().strftime('%Y%m%d-%H%M%S-%f')
     folder.mkdir(mode=0o700,parents=True)
     manifest = {}
-    for key,root,names in [('config',CONF,CONFIGS),('data',DATA,paths)]:
+    for key,root,names in [('config',CONF,[*CONFIGS,ghost_main(),GHOST_CONF]),('data',DATA,paths)]:
         for name in names:
             src = root/name
             if src.is_symlink() or (src.exists() and not src.is_file()):
@@ -209,10 +284,7 @@ def install(restore,yes):
           'Изменятся оформление и панели основного экрана. Прежние настройки сохранятся в '+str(STATE))
     if not yes and input('Продолжить? [y/N] ').lower() not in ('y','yes','д','да'): return
     if not restore:
-        missing = [p for p in DEPS if subprocess.call(['pacman','-Qq',p],stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)]
-        if missing:
-            print('Для установки недостающих пакетов и обновления Arch потребуется sudo.',flush=True)
-            subprocess.run(['sudo','pacman','-Syu','--needed',*missing],check=True)
+        ensure_packages(DEPS)
     ready()
     data = resources()
     prev = None
@@ -298,16 +370,20 @@ def main():
     arg = argparse.ArgumentParser(description='Плавни • Kuban OS / Plasma 6')
     group = arg.add_mutually_exclusive_group()
     group.add_argument('--restore',action='store_true',help='Вернуть прежние настройки')
+    group.add_argument('--update-terminal',action='store_true',help='Добавить Ghostty в уже установленные Плавни')
     group.add_argument('--update-dock',action='store_true',help='Обновить панели Плавней и поведение окон без переустановки')
     group.add_argument('--export',type=Path,help='Распаковать в новый каталог без установки')
     arg.add_argument('--yes',action='store_true',help='Не спрашивать о смене оформления')
     opts = arg.parse_args()
-    if opts.update_dock:
+    if opts.update_terminal:
+        update_terminal()
+    elif opts.update_dock:
         update_dock()
     elif opts.export:
         dest = opts.export.absolute()
         dest.mkdir(parents=True,exist_ok=False)
         for rel,content in resources(dest).items(): atomic(dest/rel,content)
+        atomic(dest/GHOST_CONF,read("ghostty.conf"))
     else:
         install(opts.restore,opts.yes)
 
